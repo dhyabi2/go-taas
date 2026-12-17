@@ -13,8 +13,6 @@
 
 **Go TaaS** is an open-source platform for serving and billing large language models on Kubernetes. Administrators deploy open-source models (Qwen, DeepSeek, LLaMA, etc.) on a range of heterogeneous accelerators and price them per model and card type. Agents and SDKs consume the models through an OpenAI-compatible API, with per-API-Key isolation, token metering, and settlement.
 
-> **Status**: Enterprise-ready (under construction: the WeChat SSO provider is not implemented yet) and production-proven. All 52 backlog feature points (rows 1–53; model fine-tuning, row 39, was descoped by the product owner) are implemented across both consoles, with unit + FVT suites and 52 Nightwatch end-to-end suites green on the Docker Compose stack. See the [roadmap](#roadmap) for what shipped in each phase.
-
 **English | [简体中文](./README.zh-cn.md)**
 
 ## Table of Contents
@@ -371,7 +369,7 @@ document directly:
 The [`site/docs/`](./site/docs) directory carries the full documentation set — the same
 files the browser renders:
 
-- [`site/docs/getting-started/`](./site/docs/getting-started) — the installation and deployment guide (EN + `zh-cn`).
+- [`site/docs/getting-started/`](./site/docs/getting-started) — the installation and deployment guide and the release roadmap (EN + `zh-cn`).
 - [`site/docs/deployment/`](./site/docs/deployment) — deployment guides beyond the base install, starting with offline / air-gapped installation (EN + `zh-cn`).
 - [`site/docs/design/`](./site/docs/design) — product/UI design documents, one per feature point (EN + `zh-cn`).
 - [`site/docs/architecture/`](./site/docs/architecture) — architecture and detailed design documents, one per feature point (EN + `zh-cn`).
@@ -379,17 +377,49 @@ files the browser renders:
 
 ## Roadmap
 
-All four phases below have shipped and are end-to-end verified on the Docker
-Compose stack; remaining work is operational hardening (tracked outside the
-feature backlog).
+The roadmap groups platform capabilities into major releases. **v2.0.0** is in
+progress; **v3.0.0** and **v4.0.0** are planned.
 
-| Phase | Status | Delivered |
-| --- | --- | --- |
-| Phase 1 (MVP) | ✅ Shipped | Model catalog & one-click deployment, API Key lifecycle, control/inference gateway split, gateway-side auth and metering. |
-| Phase 2 | ✅ Shipped | Price matrix, balance/quota, tiered pricing, async settlement, usage/cost analytics, payments/invoices/auto-recharge, audit logging, RBAC, notifications. |
-| Phase 3 | ✅ Shipped | Accelerator inventory & health, multi-vendor engine and image adaptation, model × engine × card-type compatibility matrix. |
-| Phase 4 | ✅ Shipped | Autoscaling, routing policies, load testing, observability & tracing, webhooks, notification center, prompt library & evaluation, batch inference, multi-cluster management, API docs explorer, data export, distributed inference runtime (KServe), external model providers, intelligent model routing, cost optimization, service quota management, vGPU slicing pools (HAMI), fault diagnosis & auto-recovery. |
-| Next | 🚧 Planned | RDMA networking; community operations are tracked separately outside the feature backlog (Helm one-click install via `deploy/helm/go-taas`, project governance via [GOVERNANCE.md](./GOVERNANCE.md)). |
+### v2.0.0 — 🚧 In progress
+
+| # | Capability |
+| --- | --- |
+| 01 | Heterogeneous compute management |
+| 02 | Inference image management |
+| 03 | Model management |
+| 04 | Inference service management |
+| 05 | Parameter template management |
+| 06 | External model provider integration |
+| 07 | Token metering & billing |
+| 08 | Model pricing |
+| 09 | Billing management |
+| 10 | Tenancy, quotas, API keys & audit |
+
+### v3.0.0 — 📋 Planned
+
+| # | Capability |
+| --- | --- |
+| 11 | vGPU slicing pool management |
+| 12 | Inference service autoscaling |
+| 13 | SSO federation |
+| 14 | Observability & tracing |
+| 15 | Batch inference |
+| 16 | Data governance |
+| 17 | Intelligent model routing |
+| 18 | Fault diagnosis & auto-recovery |
+| 19 | Multi-cluster management |
+
+### v4.0.0 — 📋 Planned
+
+| # | Capability |
+| --- | --- |
+| 20 | SDK / CLI / Skill |
+| 22 | Strong tenant isolation & dedicated node pools |
+| 23 | KV Cache pooling |
+| 24 | Automatic parameter tuning |
+| 25 | Compliance |
+| 26 | Multimodal support |
+| 27 | Green computing |
 
 ## Contributing
 
