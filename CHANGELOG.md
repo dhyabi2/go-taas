@@ -1,3 +1,10 @@
+## [1.149.3](https://github.com/go-taas/go-taas/compare/v1.149.2...v1.149.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **server:** ignore forwarding headers that do not carry an IP address ([48c1fa8](https://github.com/go-taas/go-taas/commit/48c1fa86169140739c81723859cf33787c39596c))
+
 ## [1.149.2](https://github.com/go-taas/go-taas/compare/v1.149.1...v1.149.2) (2026-12-12)
 
 
