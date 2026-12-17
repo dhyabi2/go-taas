@@ -1,3 +1,10 @@
+# [1.150.0](https://github.com/go-taas/go-taas/compare/v1.149.3...v1.150.0) (2026-12-17)
+
+
+### Features
+
+* **helm:** give the control plane its own chart-owned gateway ([733d53d](https://github.com/go-taas/go-taas/commit/733d53d4c7156f00bda546b2c3d19f8544e27350))
+
 ## [1.149.3](https://github.com/go-taas/go-taas/compare/v1.149.2...v1.149.3) (2026-12-17)
 
 
