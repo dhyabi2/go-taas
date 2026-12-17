@@ -100,6 +100,50 @@
         {
           "type": "object",
           "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "Public console hostname; required when console.gateway.enabled is true."
+            },
+            "gateway": {
+              "type": "object",
+              "description": "Chart-owned control-plane Gateway (taas-console), its console HTTPRoute and its EnvoyProxy. Off by default so the default render stays free of Gateway API objects.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "className": {
+                  "type": "string"
+                },
+                "tlsSecretName": {
+                  "type": "string"
+                },
+                "envoyImage": {
+                  "type": "string"
+                },
+                "requestTimeout": {
+                  "type": "string"
+                },
+                "envoyProxy": {
+                  "type": "object",
+                  "properties": {
+                    "apiVersion": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "envoyService": {
+                  "type": "object",
+                  "properties": {
+                    "loadBalancerIP": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
             "proxyPass": {
               "type": "string"
             },

@@ -58,13 +58,13 @@ The two planes do not share a proxy:
 
 | | Control plane | Data plane |
 | --- | --- | --- |
-| Gateway | the platform's (`envoy-gateway` in the platform namespace) | `taas-inference`, created by this chart |
-| Serves | `taas.<domain>` (console + management API) and the platform's other vhosts | only the inference hostname |
-| Envoy | shared with the platform's sites | its own deployment, its own addresses |
+| Gateway | `taas-console`, created by this chart with `console.gateway.enabled` (otherwise the platform's `envoy-gateway`) | `taas-inference`, created by this chart |
+| Serves | `taas.<domain>` (console + management API) | only the inference hostname |
+| Envoy | its own deployment and address when chart-owned (`EnvoyProxy/taas-console`); shared with the platform's sites only when attached to the platform Gateway | its own deployment, its own addresses (`EnvoyProxy/taas-inference`) |
 | HTTP filters | none | the Wasm plugin |
 | Failure domain | console/API | inference |
 
-They were one proxy at first: inference entered through the platform's gateway and was forwarded to the KServe gateway, so an inference traffic spike added load to the console's proxy and a reload or a bad config there broke inference too. The data plane now has its own Gateway — same `taas-inference` class, so it inherits the inference-oriented Envoy tuning rather than the platform's, and its own lifecycle.
+They were one proxy at first: inference entered through the platform's gateway and was forwarded to the KServe gateway, so an inference traffic spike added load to the console's proxy and a reload or a bad config there broke inference too. The data plane now has its own Gateway — same `taas-inference` class, so it inherits the inference-oriented Envoy tuning rather than the platform's, and its own lifecycle. The chart can also own the control-plane Gateway (`taas-console`) with its own `EnvoyProxy`, so the two planes never share an Envoy process at all.
 
 ```mermaid
 flowchart TD
@@ -79,7 +79,7 @@ flowchart TD
     API --> AUTH["auth.VerifyAPIKey"]
     API --> MQ["metering.events"]
 
-    CON["Console / management API"] --> PGW["platform Gateway"]
+    CON["Console / management API"] --> PGW["Gateway taas/taas-console (chart-owned)<br/>or the platform Gateway"]
 ```
 
 The policy attaches to `taas/data-plane` because:

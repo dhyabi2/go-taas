@@ -86,7 +86,7 @@ Go TaaS 不内置这些组件。请使用它们各自的 Chart 安装，并遵�
 
 | 组件 | 平台为何需要 | 是否必需 | 官方安装文档 |
 | --- | --- | --- | --- |
-| **Gateway API CRD** + **Envoy Gateway** | 提供 `Gateway`/`HTTPRoute` API，以及控制台路由与数据面路由挂载所需的 GatewayClass | 通过 Gateway 暴露控制台（步骤 5 方案 B）时必需 | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway（Helm）](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| **Gateway API CRD** + **Envoy Gateway** | 提供 `Gateway`/`HTTPRoute`/`EnvoyProxy` API，以及控制面/数据面 Gateway 挂载所需的 GatewayClass | 由 Chart 创建任一 Gateway（`console.gateway.enabled`、`dataPlane.enabled`、`gatewayPlugin.enabled`）或把控制台挂到共享 Gateway（步骤 5 方案 C）时必需 | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway（Helm）](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | **KServe** | 推理运行时：每个推理服务都是一份 `LLMInferenceService`，由它写工作负载 `Deployment` 与平台路由指向的 `Service` | 推理必需（控制台不需要） | [KServe 安装](https://kserve.github.io/docs/install/kserve) |
 | **Volcano** | Gang 调度（一个副本的 Pod 整体放置）与优先级抢占；提供控制器默认使用的调度器 | 默认 Chart 需要；除非显式设置 `controller.scheduling.schedulerName: ""`，否则请安装 | [Volcano 安装](https://volcano.sh/en/docs/installation/) |
 | **JuiceFS CSI**（或任意 ReadWriteMany 存储） | 控制面（下载/上传）与推理 Pod（只读挂载）共享的同一套模型权重文件系统 | 模型下载/上传必需；任何 RWX 存储类均可 | [JuiceFS CSI 驱动](https://juicefs.com/docs/csi/getting_started/) |
@@ -108,7 +108,7 @@ kubectl wait --timeout=5m -n envoy-gateway-system \
   deployment/envoy-gateway --for=condition=Available
 ```
 
-然后创建为控制台域名终止 TLS 的平台 Gateway（步骤 5 的 `HTTPRoute` 挂载到它）。一个 Gateway 可以服务多个域名：
+然后创建为控制台域名终止 TLS 的平台 Gateway——**仅当**控制台要挂到共享的平台 Gateway（步骤 5 方案 C）时才需要。开启 `console.gateway.enabled` 后，Chart 会自行创建控制面 `Gateway/taas-console` 与它的 `EnvoyProxy`，控制台不再需要共享 Gateway。一个共享 Gateway 可以服务多个域名：
 
 ```yaml
 # platform-gateway.yaml
@@ -137,6 +137,8 @@ spec:
 kubectl apply -f platform-gateway.yaml
 kubectl -n envoy-gateway-system get gateway envoy-gateway   # ADDRESS 即入口地址
 ```
+
+Chart 自建的 Gateway 与这个共享 Gateway 是彼此独立的对象：`taas-console`（控制面，`console.gateway.enabled`）与 `taas-inference`（数据面，`dataPlane.enabled`），各自配一个 `EnvoyProxy`，因此各自拥有独立的 Envoy Deployment 与 Service。
 
 网关必须保留下浏览器的来源地址：审计日志、请求日志和登录事件都会记录它，而经过多节点隧道时发生的 SNAT 会把它改写成节点的 Pod 网段地址。Envoy Gateway 默认即为 `externalTrafficPolicy: Local`，可用下面的命令确认：
 
@@ -284,11 +286,15 @@ kubectl create namespace taas
 需要两个证书：控制台域名与推理域名。可以用 cert-manager 的 `Certificate` 资源签发，也可以导入自有证书：
 
 ```bash
-# 控制台域名 —— Gateway 终止 TLS 时放在 Gateway 所在命名空间
+# 控制台域名 —— Chart 自建的控制面 Gateway（步骤 5 方案 B）
+kubectl -n taas create secret tls taas-console-tls \
+  --cert=fullchain.pem --key=privkey.pem
+
+# 控制台域名 —— 共享平台 Gateway（步骤 5 方案 C）
 kubectl -n envoy-gateway-system create secret tls platform-tls \
   --cert=fullchain.pem --key=privkey.pem
 
-# 推理域名 —— 始终放在 TaaS 命名空间（Chart 创建的 Gateway 在这里读取）
+# 推理域名 —— 始终放在 TaaS 命名空间（Chart 自建的数据面 Gateway 在这里读取）
 kubectl -n taas create secret tls taas-inference-tls \
   --cert=fullchain.pem --key=privkey.pem
 ```
@@ -445,18 +451,63 @@ curl -s http://127.0.0.1:9091/api/v1/auth/login \
 
 ## 6. 步骤 5 —— 暴露控制台
 
-三选一。参考部署使用方案 B。
+四选一。由 Chart 管理安装时推荐方案 B：Chart 自行拥有控制面 `Gateway/taas-console` 及其 `EnvoyProxy`，与数据面
+`taas-inference` Gateway 彼此独立。需要共享平台 Gateway 或直接使用 Service 时，仍可选方案 C 或 D。
 
 ### 方案 A —— 端口转发（最快，仅体验）
 
 ```bash
-kubectl -n taas port-forward svc/taas-go-taas-server 9091:9091
-# 控制台：http://127.0.0.1:9091/   管理控制台：http://127.0.0.1:9091/admin
+kubectl -n taas port-forward svc/taas-go-taas-console 8080:8080
+# 控制台：http://127.0.0.1:8080/   管理控制台：http://127.0.0.1:8080/admin
 ```
 
 无需其他配置，但该地址只在你的机器上存在。
 
-### 方案 B —— Gateway API HTTPRoute + 真实域名与证书
+### 方案 B —— 由 Chart 拥有的控制面 Gateway（`taas-console`）
+
+在 `taas-values.yaml` 中启用控制面 Gateway：
+
+```yaml
+console:
+  hostname: taas.example.com
+  gateway:
+    enabled: true
+    name: taas-console
+    className: eg
+    tlsSecretName: taas-console-tls
+    envoyService:
+      loadBalancerIP: 10.0.0.11   # 可选；Gateway 重建后仍保持 DNS 有效
+```
+
+创建 TLS Secret 并应用：
+
+```bash
+kubectl -n taas create secret tls taas-console-tls \
+  --cert=fullchain.pem --key=privkey.pem
+helm upgrade taas deploy/helm/go-taas -n taas --reuse-values -f taas-values.yaml
+kubectl -n taas get gateway taas-console -o wide        # 等待 PROGRAMMED=True
+kubectl -n taas get httproute taas-console
+kubectl -n taas get envoyproxy taas-console
+```
+
+Chart 会创建：`Gateway/taas-console`（HTTPS 监听器用 `taas-console-tls` 终止 TLS，并固定 `console.hostname`）、
+`HTTPRoute/taas-console`（把 `/` 送到控制台 Service，请求超时 900s，覆盖模型与镜像上传）以及
+`EnvoyProxy/taas-console`（把 Envoy Service 与 Deployment 固定为 `taas-console`）。数据面 `taas-inference` Gateway
+保留自己的 `EnvoyProxy`，因此两个平面不会共用 Envoy 进程或发布节奏。
+
+把控制台域名的 DNS 指向控制面 Gateway 的地址并确认：
+
+```bash
+kubectl -n taas get gateway taas-console \
+  -o jsonpath='{.status.addresses[0].value}{"\n"}'
+curl -sI https://taas.example.com/ | head -1        # HTTP/2 200
+```
+
+该地址与推理 Gateway 的不同。若 `dependencies.keycloak.mode` 为 `internal`，请把 `redirectUri` 与 `webOrigin` 设为控制台地址。
+
+### 方案 C —— 在共享平台 Gateway 上手工创建 HTTPRoute
+
+当 `console.gateway.enabled` 为 false（默认）且步骤 3.1 的平台 Gateway 已服务你的其它域名时使用：
 
 ```yaml
 # console-route.yaml
@@ -469,7 +520,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: envoy-gateway            # 步骤 3.1 创建的平台 Gateway
+      name: envoy-gateway            # 步骤 3.1 创建的共享 Gateway
       namespace: envoy-gateway-system
       sectionName: https
   hostnames:
@@ -481,8 +532,8 @@ spec:
             value: /
       backendRefs:
         - kind: Service
-          name: taas-go-taas-server
-          port: 9091
+          name: taas-go-taas-console
+          port: 8080
       timeouts:
         request: 900s                # 模型与镜像上传都是长时间传输
 ```
@@ -494,6 +545,7 @@ kubectl -n envoy-gateway-system get gateway envoy-gateway \
 ```
 
 `timeouts.request: 900s` 在实践中不是可选项：模型压缩包上传或镜像推送会在同一个请求上持续数分钟，默认超时会直接中断。
+后端应为控制台 Service（其 nginx 提供 SPA 并把 `/api/` 代理到服务端）；直接指向服务端只会得到 API-only 占位页。
 
 然后创建 DNS 记录 `taas.example.com → <Gateway 地址>` 并确认：
 
@@ -503,19 +555,19 @@ curl -sI https://taas.example.com/ | head -1        # HTTP/2 200
 
 **不要**把控制台路由挂到推理 Gateway（`taas-inference`）上 —— 那个 Gateway 由 Chart 管理、只承载推理流量，没有控制台后端。
 
-### 方案 C —— LoadBalancer Service
+### 方案 D —— LoadBalancer Service
 
 ```bash
 helm upgrade taas deploy/helm/go-taas -n taas --reuse-values \
-  --set taasServer.service.type=LoadBalancer
-kubectl -n taas get svc taas-go-taas-server -w    # 等待 EXTERNAL-IP 出现
+  --set console.service.type=LoadBalancer
+kubectl -n taas get svc taas-go-taas-console -w    # 等待 EXTERNAL-IP 出现
 ```
 
 然后把 DNS 指向该外部地址并在其前面终止 TLS（或使用云厂商的 `LoadBalancer` 注解托管证书）。该路径下控制台为纯 HTTP，除非你额外加 TLS。
 
 ## 7. 步骤 6 —— 登录
 
-1. 打开 `https://<控制台域名>/admin`（或 `http://127.0.0.1:9091/admin`）。
+1. 打开 `https://<控制台域名>/admin`（或 `http://127.0.0.1:8080/admin`）。
 2. 控制台会跳转到登录页；使用用户名 **`admin`** 与你在 `auth.seedSso.adminLocalPassword` 中设置的密码登录。
 3. 管理控制台默认打开用户目录；用户控制台位于 `/`。
 
@@ -596,7 +648,7 @@ API 调用方需要一个能到达引擎的域名。支持两种配置；参考�
 
 ### 9.2 通过平台数据面（API Key + 计量）
 
-在 Chart 中启用数据面。它会在发布命名空间创建名为 `taas-inference` 的 Gateway（class `eg`），用 `taas-inference-tls` 终止 TLS，并由服务端在其上发布 `taas-data-plane` 路由；前置的 Wasm 插件负责校验 API Key 并上报词元用量。
+在 Chart 中启用数据面。它会在发布命名空间创建名为 `taas-inference` 的 Gateway（class `eg`）及其独立的 `EnvoyProxy`，用 `taas-inference-tls` 终止 TLS，并由服务端在其上发布 `taas-data-plane` 路由；前置的 Wasm 插件负责校验 API Key 并上报词元用量。控制面 `taas-console` Gateway 及其 `EnvoyProxy` 是彼此独立的对象，两个平面不会共用 Envoy 进程。
 
 ```yaml
 # 继续写在 taas-values.yaml 中
@@ -657,13 +709,14 @@ helm uninstall taas -n taas
 
 | 现象 | 原因 | 解决办法 |
 | --- | --- | --- |
-| `helm install` 报找不到 `Gateway`/`HTTPRoute`，或 `no matches for kind "EnvoyExtensionPolicy"` | 开启了 `dataPlane.enabled`/`gatewayPlugin.enabled`，但缺少 Gateway API 或 Envoy Gateway CRD | 先执行步骤 3.1，或把两者设为 `false` 只先跑控制台 |
+| `helm install` 报找不到 `Gateway`/`HTTPRoute`/`EnvoyProxy`，或 `no matches for kind "EnvoyExtensionPolicy"` | 开启了 `console.gateway.enabled`/`dataPlane.enabled`/`gatewayPlugin.enabled`，但缺少 Gateway API 或 Envoy Gateway CRD | 先执行步骤 3.1，或关闭这些开关，只用控制台 Service 暴露 |
 | `kubectl -n taas get pods` 中 PostgreSQL/Redis/RabbitMQ 处于 `Pending`，`describe pod` 提示 `no persistent volumes available for this claim` | 集群没有默认 StorageClass（或所请求的存储类不存在） | 安装存储插件，或把 `dependencies.*.internal.persistence.storageClass` 设为已有存储类；`persistence.enabled: false`（emptyDir）仅用于开发，Pod 重新调度会丢数据 |
 | 服务端 Pod `CrashLoopBackOff`，日志 `init db failed ... dial tcp ...: connection refused` | 首次启动时 PostgreSQL 尚未就绪 | 全新安装出现一两次属正常；若持续，请检查 `kubectl -n taas get pods -l app.kubernetes.io/component=postgresql` 与发布 Secret |
 | Pod `ImagePullBackOff`，`failed to resolve reference ... not found` | 标签在仓库中不存在，或缺少拉取凭据 | 核对标签（`helm -n taas get values taas \| grep tag`）并确认 `imagePullSecrets` 指向存在的 Secret |
 | 推送同标签新镜像后 Pod 仍 `ImagePullBackOff` 或运行旧代码 | `imagePullPolicy: IfNotPresent`，节点已缓存该标签 | 推新标签（推荐），或删除 Pod 让 kubelet 重新解析 |
 | 控制台返回 "The admin console bundle is not built in this environment" | 服务端镜像未包含 `web/dist`（源码构建时未执行 `npm run build`） | 使用官方镜像，或在编译前先构建控制台 |
-| `curl https://taas.example.com` 返回 404 | HTTPRoute 挂错 Gateway，或 DNS 指向了推理 Gateway | 把控制台路由挂到平台 Gateway（步骤 5 方案 B），并检查 `kubectl -n taas get httproute` 的 `Accepted`/`ResolvedRefs` |
+| Envoy Pod 持续 `ImagePullBackOff`（Envoy Gateway 命名空间中的 `taas-console` / `taas-inference`） | Envoy Gateway 默认从自己的仓库拉取 Envoy 镜像，气隙节点无法访问 | 镜像 Envoy 镜像，并把 `console.gateway.envoyImage` 和/或 `dataPlane.gateway.envoyImage` 设为镜像后的地址 |
+| `curl https://taas.example.com` 返回 404 | HTTPRoute 挂错 Gateway、DNS 指向推理 Gateway，或控制台域名与路由/监听器不匹配 | 使用 Chart 自建的 `taas-console` Gateway（步骤 5 方案 B）或把路由挂到共享 Gateway（方案 C）；检查 `kubectl -n taas get gateway,httproute` 的 `Accepted`/`ResolvedRefs`，并确认 `console.hostname` 与 DNS 一致 |
 | 用初始化密码登录被拒 | 初始化只会填充「缺失」的密码，之前的安装可能已设置过 | `exec` 进服务端查看 `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`，或通过另一位平台管理员重置 |
 | 加速卡页面显示 GPU 节点为 0 张，或节点 allocatable 中缺少 `nvidia.com/gpu` | 该节点没有 device plugin 通告 `nvidia.com/gpu` | 关闭 vGPU 时，启用 NVIDIA GPU Operator 的 device plugin（`kubectl patch clusterpolicy cluster-policy --type merge -p '{"spec":{"devicePlugin":{"enabled":true}}}'`）；启用 vGPU 时，安装 HAMi 并给节点打 `gpu=on`，让它的 device-plugin Pod 运行在该节点 |
 | 加速卡页面显示的张数多于节点实际卡数（例如 2 张卡的节点显示 20 张） | HAMi 的 device plugin 按 `devices.nvidia.deviceSplitCount` 为每张物理卡通告多个虚拟卡槽，默认安装为 10 | 关闭 vGPU 时卸载 HAMi，让 NVIDIA GPU Operator 通告 `nvidia.com/gpu`，张数随后等于物理卡数；只有真正使用 vGPU 时才保留切分数量 |
@@ -689,6 +742,7 @@ kubectl -n taas-infer get pods,llminferenceservices,podgroups
 | --- | --- |
 | 5.1 的 values 文件（以及 9.2 的数据面片段）合法且能生效 | 从本文档原样抽取后用 `helm template taas deploy/helm/go-taas -f …` 渲染：得到 5 个 Deployment、ConfigMap/Secret 路径，以及预期的 `CONFIG_IMAGE_HARBOR_URL`、`CONFIG_CONTROLLER_SCHEDULING_SCHEDULERNAME`、`CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`、`CONFIG_MODEL_WEIGHTSDIR` 取值 |
 | 默认渲染保持自包含 | 渲染结果只有 Deployment、Service、PVC、RBAC、Namespace 与 Secret —— 不创建 Gateway API、KServe 或 Volcano 对象。推理仍需要 KServe；默认的 `schedulerName: volcano` 需要 Volcano，除非显式设为 `""` |
+| 控制面与数据面各自拥有独立 Gateway 与 EnvoyProxy | 同时开启两者后 `helm template` 渲染出 `Gateway/taas-console`、`HTTPRoute/taas-console`、`EnvoyProxy/taas-console` 与 `Gateway/taas-inference`、`EnvoyProxy/taas-inference`，各自配对不同的 Envoy Service/Deployment 名称；控制面对象可被参考集群的 Gateway API/Envoy Gateway CRD 通过 `kubectl apply --dry-run=server` 接受 |
 | PriorityClass 片段能被 API 接受 | 对参考集群执行 `kubectl apply --dry-run=client` |
 | 控制台导航路径、`/healthz` 端口与登录响应准确 | 对照运行中的参考部署（控制台快照、`POST /api/v1/auth/login`、Chart 在 9092 上的探针） |
 | 全新空库会初始化管理员，并接受文档中的登录 | 用本提交构建的服务端连接空的 PostgreSQL/Redis/RabbitMQ，并设置 `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`：`POST /api/v1/auth/login` 返回 `realm: "admin"` 与会话令牌，错误密码返回 `10002 invalid credentials`，`GET /api/v1/admin/auth/users` 返回 seed 的 `admin`，9092 的 `/healthz` 返回 `ok`，而 9091 返回控制台页面 |

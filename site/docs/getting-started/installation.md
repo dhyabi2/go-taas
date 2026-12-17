@@ -87,7 +87,7 @@ Go TaaS does not vendor these. Install them with their own charts and follow the
 
 | Component | Why the platform needs it | Required | Official installation guide |
 | --- | --- | --- | --- |
-| **Gateway API CRDs** + **Envoy Gateway** | Provides the `Gateway`/`HTTPRoute` API and the GatewayClass the console route and the data-plane route attach to | required to expose the console through a Gateway (option B in step 5) | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway (Helm)](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| **Gateway API CRDs** + **Envoy Gateway** | Provides the `Gateway`/`HTTPRoute`/`EnvoyProxy` API and the GatewayClass the control-plane and data-plane Gateways attach to | required when the chart owns either Gateway (`console.gateway.enabled`, `dataPlane.enabled`, `gatewayPlugin.enabled`) or when the console attaches to a shared Gateway (option C in step 5) | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway (Helm)](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | **KServe** | The serving runtime: every service is one `LLMInferenceService`, whose controllers write the workload `Deployment` and the `Service` the platform routes to | required for inference (not for the console) | [KServe installation](https://kserve.github.io/docs/install/kserve) |
 | **Volcano** | Gang scheduling (one replica's pods are placed together) and priority preemption; supplies the default scheduler the controller targets | required by the default chart; install it unless you explicitly set `controller.scheduling.schedulerName: ""` | [Volcano installation](https://volcano.sh/en/docs/installation/) |
 | **JuiceFS CSI** (or any ReadWriteMany storage) | One model-weights filesystem shared by the control plane (downloads/uploads) and the inference pods (read-only mounts) | required for model download/upload; any RWX class works | [JuiceFS CSI driver](https://juicefs.com/docs/csi/getting_started/) |
@@ -109,7 +109,7 @@ kubectl wait --timeout=5m -n envoy-gateway-system \
   deployment/envoy-gateway --for=condition=Available
 ```
 
-Then create the platform Gateway that terminates TLS for your console hostname (this is the Gateway the console `HTTPRoute` in step 5 attaches to). One Gateway can serve several hostnames:
+Then create the platform Gateway that terminates TLS for your console hostname **only if** the console attaches to a shared platform Gateway (option C in step 5). When `console.gateway.enabled` is true the chart creates its own control-plane `Gateway/taas-console` and `EnvoyProxy`, and no shared Gateway is needed for the console. One shared Gateway can serve several hostnames:
 
 ```yaml
 # platform-gateway.yaml
@@ -138,6 +138,8 @@ spec:
 kubectl apply -f platform-gateway.yaml
 kubectl -n envoy-gateway-system get gateway envoy-gateway   # ADDRESS is the entry point
 ```
+
+The chart-owned Gateways are separate objects from this shared one: `taas-console` (control plane, `console.gateway.enabled`) and `taas-inference` (data plane, `dataPlane.enabled`), each paired with its own `EnvoyProxy` and therefore its own Envoy Deployment and Service.
 
 The gateway must preserve the browser's source address: audit logs, request logs, and
 login events all record it, and a SNAT through a multi-node tunnel rewrites it to the
@@ -307,11 +309,15 @@ kubectl create namespace taas
 Two hostnames need certificates: the console host and the inference host. Either issue them with cert-manager and a `Certificate` resource, or import your own:
 
 ```bash
-# console host — in the Gateway's namespace when the Gateway terminates TLS
+# console host, chart-owned control-plane Gateway (option B in step 5)
+kubectl -n taas create secret tls taas-console-tls \
+  --cert=fullchain.pem --key=privkey.pem
+
+# console host, shared platform Gateway (option C in step 5)
 kubectl -n envoy-gateway-system create secret tls platform-tls \
   --cert=fullchain.pem --key=privkey.pem
 
-# inference host — always in the TaaS namespace (the chart-owned Gateway reads it there)
+# inference host — always in the TaaS namespace (the chart-owned data-plane Gateway reads it there)
 kubectl -n taas create secret tls taas-inference-tls \
   --cert=fullchain.pem --key=privkey.pem
 ```
@@ -464,18 +470,71 @@ Getting a `sessionToken` back means the database, the seeded administrator and t
 
 ## 6. Step 5 — Expose the console
 
-Pick one. Option B is what the reference deployment uses.
+Pick one. Option B is the recommended path on a chart-managed installation: the
+chart owns the control-plane `Gateway/taas-console` together with its own
+`EnvoyProxy`, separate from the data-plane `taas-inference` Gateway. Options C
+and D remain for clusters that share a platform Gateway or use a plain Service.
 
 ### Option A — port-forward (fastest, evaluation only)
 
 ```bash
-kubectl -n taas port-forward svc/taas-go-taas-server 9091:9091
-# console: http://127.0.0.1:9091/   admin console: http://127.0.0.1:9091/admin
+kubectl -n taas port-forward svc/taas-go-taas-console 8080:8080
+# console: http://127.0.0.1:8080/   admin console: http://127.0.0.1:8080/admin
 ```
 
 Nothing else to configure, but the URL only exists on your machine.
 
-### Option B — Gateway API HTTPRoute with real DNS and TLS
+### Option B — Control-plane Gateway owned by the chart (`taas-console`)
+
+Enable the control-plane Gateway in `taas-values.yaml`:
+
+```yaml
+console:
+  hostname: taas.example.com
+  gateway:
+    enabled: true
+    name: taas-console
+    className: eg
+    tlsSecretName: taas-console-tls
+    envoyService:
+      loadBalancerIP: 10.0.0.11   # optional; keeps DNS valid across re-creation
+```
+
+Create the TLS Secret and apply:
+
+```bash
+kubectl -n taas create secret tls taas-console-tls \
+  --cert=fullchain.pem --key=privkey.pem
+helm upgrade taas deploy/helm/go-taas -n taas --reuse-values -f taas-values.yaml
+kubectl -n taas get gateway taas-console -o wide        # wait for PROGRAMMED=True
+kubectl -n taas get httproute taas-console
+kubectl -n taas get envoyproxy taas-console
+```
+
+What the chart creates: `Gateway/taas-console` (HTTPS listener terminating
+`taas-console-tls`, pinned to `console.hostname`), `HTTPRoute/taas-console`
+(sending `/` to the console Service with a 900-second request timeout for model
+and image uploads) and `EnvoyProxy/taas-console` (pinning its own Envoy Service
+and Deployment to `taas-console`). The data-plane `taas-inference` Gateway keeps
+its own `EnvoyProxy`, so the two planes never share an Envoy process or a
+rollout.
+
+Point DNS at the control-plane Gateway's address and confirm:
+
+```bash
+kubectl -n taas get gateway taas-console \
+  -o jsonpath='{.status.addresses[0].value}{"\n"}'
+curl -sI https://taas.example.com/ | head -1        # HTTP/2 200
+```
+
+This address is different from the inference Gateway's. With
+`dependencies.keycloak.mode: internal`, set `redirectUri` and `webOrigin` to
+the console URL.
+
+### Option C — Manual HTTPRoute on the shared platform Gateway
+
+Use this when `console.gateway.enabled` is false (the default) and a platform
+Gateway from step 3.1 already serves your hostnames:
 
 ```yaml
 # console-route.yaml
@@ -488,7 +547,7 @@ spec:
   parentRefs:
     - group: gateway.networking.k8s.io
       kind: Gateway
-      name: envoy-gateway            # the platform Gateway from step 3.1
+      name: envoy-gateway            # the shared Gateway from step 3.1
       namespace: envoy-gateway-system
       sectionName: https
   hostnames:
@@ -500,8 +559,8 @@ spec:
             value: /
       backendRefs:
         - kind: Service
-          name: taas-go-taas-server
-          port: 9091
+          name: taas-go-taas-console
+          port: 8080
       timeouts:
         request: 900s                # model uploads and image uploads are long transfers
 ```
@@ -512,7 +571,11 @@ kubectl -n envoy-gateway-system get gateway envoy-gateway \
   -o jsonpath='{.status.addresses[0].value}{"\n"}'   # point DNS here
 ```
 
-`timeouts.request: 900s` is not optional in practice: a model archive upload or an image push stays on one request for minutes, and the default timeout severs it.
+`timeouts.request: 900s` is not optional in practice: a model archive upload or
+an image push stays on one request for minutes, and the default timeout severs
+it. The backend is the console Service (its nginx serves the SPA and proxies
+`/api/` to the server); pointing the route straight at the server gives you the
+API-only placeholder page instead of the console.
 
 Then create the DNS record `taas.example.com → <gateway address>` and confirm:
 
@@ -522,19 +585,21 @@ curl -sI https://taas.example.com/ | head -1        # HTTP/2 200
 
 **Do not** attach the console route to the inference Gateway (`taas-inference`) — that one is managed by this chart for inference traffic only, and it has no console backend.
 
-### Option C — LoadBalancer Service
+### Option D — LoadBalancer Service
 
 ```bash
 helm upgrade taas deploy/helm/go-taas -n taas --reuse-values \
-  --set taasServer.service.type=LoadBalancer
-kubectl -n taas get svc taas-go-taas-server -w    # EXTERNAL-IP appears
+  --set console.service.type=LoadBalancer
+kubectl -n taas get svc taas-go-taas-console -w    # EXTERNAL-IP appears
 ```
 
-Then point DNS at the external address and terminate TLS in front of it (or use `LoadBalancer` annotations for your cloud's certificate handling). The console is plain HTTP on this path unless you add TLS.
+Then point DNS at the external address and terminate TLS in front of it (or use
+`LoadBalancer` annotations for your cloud's certificate handling). The console
+is plain HTTP on this path unless you add TLS.
 
 ## 7. Step 6 — Sign in
 
-1. Open `https://<your-console-host>/admin` (or `http://127.0.0.1:9091/admin`).
+1. Open `https://<your-console-host>/admin` (or `http://127.0.0.1:8080/admin`).
 2. The console redirects to the login page; sign in with user **`admin`** and the password you set in `auth.seedSso.adminLocalPassword`.
 3. The admin console opens on the user directory. The end-user console is at `/`.
 
@@ -623,7 +688,7 @@ request reaches the model router; there is no unauthenticated path in. See
 
 ### 9.2 Through the platform data plane (API keys + metering)
 
-Enable the data plane in the chart. It creates a Gateway named `taas-inference` (class `eg`) in the TaaS namespace, terminates TLS with `taas-inference-tls`, and the server publishes the `taas-data-plane` route on it; the Wasm plugin in front enforces API keys and reports token usage.
+Enable the data plane in the chart. It creates a Gateway named `taas-inference` (class `eg`) in the TaaS namespace with its own `EnvoyProxy`, terminates TLS with `taas-inference-tls`, and the server publishes the `taas-data-plane` route on it; the Wasm plugin in front enforces API keys and reports token usage. The control-plane `taas-console` Gateway and its `EnvoyProxy` are separate objects, so the two planes never share an Envoy process.
 
 ```yaml
 # continue in taas-values.yaml
@@ -690,13 +755,14 @@ The release Secret and the inference namespace (`taas-infer`, annotated `keep`) 
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `helm install` fails: `Gateway`/`HTTPRoute` not found, or `no matches for kind "EnvoyExtensionPolicy"` | Gateway API CRDs or Envoy Gateway CRDs are missing while `dataPlane.enabled`/`gatewayPlugin.enabled` is on | install step 3.1 first, or set both to `false` to bring up the console only |
+| `helm install` fails: `Gateway`/`HTTPRoute`/`EnvoyProxy` not found, or `no matches for kind "EnvoyExtensionPolicy"` | Gateway API CRDs or Envoy Gateway CRDs are missing while `console.gateway.enabled`/`dataPlane.enabled`/`gatewayPlugin.enabled` is on | install step 3.1 first, or turn those flags off to bring up the console Service only |
 | `kubectl -n taas get pods` shows PostgreSQL/Redis/RabbitMQ `Pending`, and `kubectl -n taas describe pod` says `no persistent volumes available for this claim` | the cluster has no default StorageClass (or the requested one does not exist) | install a provisioner, or set `dependencies.*.internal.persistence.storageClass` to an existing class; `persistence.enabled: false` (emptyDir) is development-only and loses data on reschedule |
 | Server pod `CrashLoopBackOff` with `init db failed ... dial tcp ...: connect: connection refused` | PostgreSQL was not ready yet at first start | expected once or twice on a fresh install; if it persists, check `kubectl -n taas get pods -l app.kubernetes.io/component=postgresql` and the release Secret |
 | Pod `ImagePullBackOff`, `failed to resolve reference ... not found` | the tag does not exist in the registry, or the pull secret is missing | verify the tag (`helm -n taas get values taas \| grep tag`) and that `imagePullSecrets` names an existing Secret |
 | Pod `ImagePullBackOff` after pushing a new image with the same tag | `imagePullPolicy: IfNotPresent` and the tag was already cached on the node | push a new tag (recommended) or delete the pod so the kubelet re-resolves it |
 | Console returns "The admin console bundle is not built in this environment" | the server image was built without `web/dist` (a from-source build without `npm run build`) | use the published image, or build the console before the binary |
-| `curl https://taas.example.com` → 404 | the HTTPRoute is attached to the wrong Gateway, or DNS points at the inference Gateway | attach the console route to the platform Gateway (step 5B) and check `kubectl -n taas get httproute` `Accepted`/`ResolvedRefs` |
+| Envoy pods stay `ImagePullBackOff` (`taas-console` / `taas-inference` in the Envoy Gateway namespace) | Envoy Gateway's default Envoy image is pulled from its registry, which an air-gapped node cannot reach | mirror the Envoy image and set `console.gateway.envoyImage` and/or `dataPlane.gateway.envoyImage` to the mirrored reference |
+| `curl https://taas.example.com` → 404 | the HTTPRoute is attached to the wrong Gateway, DNS points at the inference Gateway, or the console hostname does not match the route/listener | use the chart-owned `taas-console` Gateway (step 5B) or attach the route to the shared Gateway (step 5C); check `kubectl -n taas get gateway,httproute` `Accepted`/`ResolvedRefs` and that `console.hostname` matches DNS |
 | Login rejected with the seeded password | the seed only fills a missing password; a previous install may have set one | `exec` into the server and check `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`, or reset through the profile of another platform administrator |
 | Accelerator page shows a GPU node with 0 cards, or `nvidia.com/gpu` is missing from the node allocatable | no device plugin advertises `nvidia.com/gpu` on that node | with vGPU off, enable the NVIDIA GPU Operator device plugin (`kubectl patch clusterpolicy cluster-policy --type merge -p '{"spec":{"devicePlugin":{"enabled":true}}}'`); with vGPU on, install HAMi and label the node `gpu=on` so its device-plugin pod runs there |
 | Accelerator page reports more cards than the node physically has (for example 20 on a 2-card node) | HAMi's device plugin advertises `devices.nvidia.deviceSplitCount` virtual slots per physical GPU; the default install uses 10 | when vGPU is off, uninstall HAMi and let the NVIDIA GPU Operator advertise `nvidia.com/gpu`; the count then equals the physical cards. Keep the split count only when vGPU is actually in use |
@@ -722,6 +788,7 @@ kubectl -n taas-infer get pods,llminferenceservices,podgroups
 | --- | --- |
 | The values file in 5.1 (and the data-plane block in 9.2) is valid and reaches the containers | extracted from this document verbatim and rendered with `helm template taas deploy/helm/go-taas -f …`: 5 Deployments, both ConfigMap/Secret paths, and the expected `CONFIG_IMAGE_HARBOR_URL`, `CONFIG_CONTROLLER_SCHEDULING_SCHEDULERNAME`, `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`, `CONFIG_MODEL_WEIGHTSDIR` values |
 | The default render stays self-contained | the render contains only Deployments, Services, PVCs, RBAC, a Namespace and a Secret — it creates no Gateway API, KServe or Volcano objects. Inference still needs KServe, and the default `schedulerName: volcano` needs Volcano unless it is set to `""` |
+| The control plane and data plane have separate Gateways and EnvoyProxies | `helm template` with both enabled renders `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` and `Gateway/taas-inference`, `EnvoyProxy/taas-inference`, each paired with distinct Envoy Service/Deployment names; the control gateway objects are accepted by `kubectl apply --dry-run=server` against the reference cluster's Gateway API/Envoy Gateway CRDs |
 | The PriorityClass snippet is accepted by the API | `kubectl apply --dry-run=client` against the reference cluster |
 | The catalog/console navigation paths, `/healthz` port and login response are accurate | checked against the running reference deployment (console snapshots, `POST /api/v1/auth/login`, chart probes on 9092) |
 | A fresh, empty database seeds the administrator and accepts the documented login | a server built from this commit was started against an empty PostgreSQL/Redis/RabbitMQ with `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD` set: `POST /api/v1/auth/login` returned `realm: "admin"` and a session token, the wrong password returned `10002 invalid credentials`, `GET /api/v1/admin/auth/users` answered with the seeded `admin`, and `/healthz` on 9092 returned `ok` while 9091 answered with the console page |

@@ -362,8 +362,10 @@ monitoring:
 # The platform separates its two planes: this chart deploys the control plane
 # (management API + console) on `taasServer`, while inference traffic is served
 # by KServe on the data-plane Gateway. `dataPlane` publishes that Gateway under
-# the hostname users call, through the platform Gateway, so the control plane
-# never proxies inference.
+# the hostname users call on its own Envoy, so the control plane never proxies
+# inference. The control-plane counterpart is `console.gateway`: when enabled
+# the chart owns a second Gateway (`taas-console`) with its own EnvoyProxy as
+# well; off, the console uses the operator's platform Gateway or Service.
 dataPlane:
   # -- Let the server publish the data-plane route. The route itself is NOT
   # rendered by this chart: the server owns it, because its hostname is an
@@ -378,11 +380,11 @@ dataPlane:
   hostname: ""
   # The dedicated data-plane Gateway this chart owns.
   #
-  # Inference and management traffic do not share a proxy: the console is
-  # served by the platform's own Gateway, and this one carries only inference.
-  # It has its own Envoy, its own addresses and its own lifecycle, so a
-  # control-plane traffic spike, a reload or a bad config cannot take
-  # inference down - and the reverse.
+  # Inference and management traffic do not share a proxy: this one carries
+  # only inference, and the console is served by `console.gateway` (or by the
+  # operator's platform Gateway when that is disabled). It has its own Envoy,
+  # its own addresses and its own lifecycle, so a control-plane traffic spike,
+  # a reload or a bad config cannot take inference down - and the reverse.
   gateway:
     # -- Gateway object name, created in the release namespace. It terminates
     # TLS for the inference hostname and fronts the model router.
@@ -737,6 +739,58 @@ taasServer:
 console:
   # -- Deploy the standalone console.
   enabled: true
+  # -- Public console hostname, for example `taas.example.com`. Required when
+  # `console.gateway.enabled` is true; the chart terminates TLS for it on the
+  # control-plane Gateway and publishes the console route there. The console
+  # stays reachable through its Service when this is empty.
+  hostname: ""
+  # The dedicated control-plane Gateway this chart can own.
+  #
+  # Management and inference traffic must not share a proxy: the console is
+  # served by this Gateway (`taas-console` by default), while `taas-inference`
+  # carries only inference. Each Gateway gets its own EnvoyProxy, and therefore
+  # its own Envoy Service and Deployment, so a control-plane traffic spike, a
+  # reload or a bad config cannot take inference down - and the reverse.
+  #
+  # Off by default: the default install stays self-contained and creates no
+  # Gateway API or Envoy Gateway objects. Enabling it requires the Gateway API
+  # and Envoy Gateway CRDs, the TLS Secret named by `tlsSecretName`, and a DNS
+  # record for `console.hostname` pointing at the control-plane Gateway.
+  gateway:
+    # -- Create the control-plane Gateway, its console HTTPRoute and its
+    # EnvoyProxy. Requires `console.enabled`, `console.hostname` and the
+    # Gateway API + Envoy Gateway CRDs.
+    enabled: false
+    # -- Gateway object name, created in the release namespace. It is the
+    # control-plane counterpart of `dataPlane.gateway.name` (`taas-inference`)
+    # and must not reuse that name when both gateways are enabled.
+    name: taas-console
+    # -- GatewayClass. Envoy Gateway's own class by default.
+    className: eg
+    # -- TLS Secret the HTTPS listener terminates with. It must exist in the
+    # release namespace and cover `console.hostname`; the chart does not own
+    # it because certificates outlive releases and are often rotated by the
+    # platform team.
+    tlsSecretName: taas-console-tls
+    # -- Envoy image for the control-plane proxy. Empty uses Envoy Gateway's
+    # default. Set it when the cluster's registry mirrors the image (air-gapped
+    # installs) or when the default digest is not pullable.
+    envoyImage: ""
+    # -- Request timeout of the console route. Model and image uploads stay on
+    # one request for minutes; the default keeps those transfers alive.
+    requestTimeout: 900s
+    envoyProxy:
+      # -- API version of the control-plane EnvoyProxy resource. Envoy Gateway
+      # moved it from `gateway.envoyproxy.io` to `config.gateway.envoyproxy.io`;
+      # an older Envoy Gateway only serves the former, and the Gateway's
+      # `infrastructure.parametersRef` is rewritten to match.
+      apiVersion: config.gateway.envoyproxy.io/v1alpha1
+    envoyService:
+      # -- Pin the control-plane Envoy Service's `loadBalancerIP` so DNS for
+      # `console.hostname` stays valid across Gateway re-creation. Leave empty
+      # to let the load balancer allocate; a Gateway is never given the
+      # data-plane Gateway's address implicitly.
+      loadBalancerIP: ""
   # -- Number of console replicas.
   replicaCount: 1
   image:

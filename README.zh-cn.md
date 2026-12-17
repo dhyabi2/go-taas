@@ -154,7 +154,7 @@ GPU 节点需安装 NVIDIA GPU Operator（或厂商 device plugin），使 `nvid
 
 | 组件 | 用途 | 官方安装文档 |
 | --- | --- | --- |
-| Gateway API CRD + Envoy Gateway | 通过 Gateway 以 TLS 暴露控制台 | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| Gateway API CRD + Envoy Gateway | Chart 自建的控制面（`taas-console`）与数据面（`taas-inference`）Gateway 与 TLS，各自配独立 EnvoyProxy | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | KServe | 推理服务（`LLMInferenceService`、`InferencePool`、内置预设） | [KServe 安装](https://kserve.github.io/docs/install/kserve) |
 | Volcano | Gang 调度与优先级抢占 | [Volcano](https://volcano.sh/en/docs/installation/) |
 | JuiceFS CSI（或任意 RWX 存储） | 控制面与推理 Pod 共享的模型权重 | [JuiceFS CSI](https://juicefs.com/docs/csi/getting_started/) |
@@ -185,12 +185,14 @@ Harbor 仓库与 Volcano 调度配置。
 ### 4. 打开控制台
 
 ```bash
-kubectl --namespace taas port-forward svc/taas-go-taas-server 9091:9091
-# 用户控制台：http://127.0.0.1:9091/ · 管理控制台：http://127.0.0.1:9091/admin
+kubectl --namespace taas port-forward svc/taas-go-taas-console 8080:8080
+# 用户控制台：http://127.0.0.1:8080/ · 管理控制台：http://127.0.0.1:8080/admin
 ```
 
-用 `admin` 与 `auth.seedSso.adminLocalPassword` 中的密码登录。要通过真实域名 + Gateway 暴露，
-请应用[控制台 HTTPRoute](./site/docs/getting-started/installation.zh-cn.md#方案-b--gateway-api-httproute--真实域名与证书)，
+用 `admin` 与 `auth.seedSso.adminLocalPassword` 中的密码登录。要通过真实域名暴露，开启
+[由 Chart 拥有的控制面 Gateway](./site/docs/getting-started/installation.zh-cn.md#方案-b--由-chart-拥有的控制面-gateway-taas-console)
+（`console.gateway.enabled`，`taas-console` 及其独立 `EnvoyProxy`），或挂一个
+[手工 HTTPRoute](./site/docs/getting-started/installation.zh-cn.md#方案-c--在共享平台-gateway-上手工创建-httproute)，
 并务必带上 `timeouts.request: 900s`（模型与镜像上传都是长时间传输）。
 
 > 资源名由发布名与 Chart 名拼接：发布名 `taas` + Chart `go-taas` 得到 `taas-go-taas-server`、

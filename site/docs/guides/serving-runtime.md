@@ -57,7 +57,7 @@ Service.
 ## How a request reaches a model
 
 ```
-client ──TLS──▶ platform Gateway (https listener)
+client ──TLS──▶ data-plane Gateway taas-inference (https listener)
                    │  Wasm: API key, quota, usage metering
                    ▼
               model router ──▶ KServe route on the internal listener

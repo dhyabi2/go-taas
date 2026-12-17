@@ -13,6 +13,8 @@ connects the control plane to an operator-managed service.
 | `Service/<release>-server` | always | ClusterIP by default; the gRPC and monitor ports are published too |
 | `Deployment/<release>-console` | `console.enabled` | `taas-console`: the standalone frontend (nginx serving the Vite bundle), proxying `/api/` to the server's gateway |
 | `Service/<release>-console` | `console.enabled` | ClusterIP by default; the console's HTTP port |
+| `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` | `console.gateway.enabled` | the control-plane entry: TLS for `console.hostname`, routes `/` to the console Service, and pins the Envoy Service/Deployment to `taas-console` |
+| `Gateway/taas-inference`, `EnvoyProxy/taas-inference` | `dataPlane.enabled` | the data-plane entry: TLS for the inference hostname with its own Envoy Service/Deployment; the server publishes `HTTPRoute/taas-data-plane` on it |
 | `Deployment/<release>-model-router` | `modelRouter.enabled` | `taas-model-router`: sends a chat completion for a provider-backed model to the provider and everything else to the inference gateway |
 | `Service/<release>-model-router` | `modelRouter.enabled` | ClusterIP; the router's HTTP port, a backend of the data-plane route |
 | `ServiceAccount`, `ClusterRole`, `ClusterRoleBinding` | `controller.rbac.create` | the permissions the controller needs to reconcile inference workloads |
@@ -22,9 +24,11 @@ connects the control plane to an operator-managed service.
 | `ConfigMap/<release>-config-overrides` | `configOverrides` | raw configuration file merged after the image defaults |
 | PostgreSQL / Redis / RabbitMQ / Keycloak `Deployment` + `Service` + `PersistentVolumeClaim` | per dependency `mode: internal` | single-replica instances for evaluation and small installs |
 
-The chart creates no Ingress. Choose the exposure mechanism with
-`taasServer.service.type` (`ClusterIP`, `NodePort`, `LoadBalancer`) or add
-your own Ingress in front of the gateway port.
+The chart creates no Ingress. For HTTP(S) exposure it can own both Gateways
+(`console.gateway.enabled`, `dataPlane.enabled`), each with its own
+`EnvoyProxy`; otherwise use `console.service.type` / `taasServer.service.type`
+(`ClusterIP`, `NodePort`, `LoadBalancer`) or add your own Ingress in front of
+the Service.
 
 ## Inference gateway plugin (authentication and metering)
 
@@ -82,21 +86,81 @@ It requires `dataPlane.enabled` (the router is a backend of that route) and
 secret). The plugin authenticates the caller first, then the router decides
 the upstream; a request that skips the plugin is not routed here at all.
 
-## The data plane has its own gateway
+## One Gateway per plane
 
-`dataPlane.enabled` also creates a `Gateway` named `taas-inference`, so
-inference and management traffic do not share a proxy:
+The chart can own both north-south Gateways, each with its own `EnvoyProxy`
+(and therefore its own Envoy Service and Deployment), so management and
+inference traffic never share a proxy or a lifecycle:
 
 | | Control plane | Data plane |
 | --- | --- | --- |
-| Gateway | the platform's | `taas-inference` (this chart) |
-| Serves | `taas.<domain>` and the platform's other sites | only the inference hostname |
-| Address | the platform gateway's | its own LoadBalancer address |
+| Gateway | `taas-console` (this chart, `console.gateway.enabled`) | `taas-inference` (this chart, `dataPlane.enabled`) |
+| Route | `HTTPRoute/taas-console` (this chart) | `HTTPRoute/taas-data-plane` (published by the server) |
+| Serves | the console hostname; nginx proxies `/api/` to the server | only the inference hostname |
+| EnvoyProxy → Envoy Service/Deployment | `taas-console` | `taas-inference` |
+| Address | its own LoadBalancer address | its own LoadBalancer address |
 
-It uses the Envoy Gateway GatewayClass (`dataPlane.gateway.className`, `eg` by
-default) and does **not** pin the inference hostname on its listener:
-the hostname is a console setting the server applies to the route, so changing
-it does not need a Helm upgrade.
+Both gateways are **opt-in**: the default render creates no Gateway API or
+Envoy Gateway objects. Each needs the Gateway API CRDs and Envoy Gateway
+installed, and a TLS Secret in the release namespace covering its hostname.
+
+### Control-plane Gateway (`taas-console`)
+
+```yaml
+console:
+  hostname: taas.example.com
+  gateway:
+    enabled: true
+    name: taas-console          # Gateway, HTTPRoute and EnvoyProxy name
+    className: eg
+    tlsSecretName: taas-console-tls
+    requestTimeout: 900s        # model/image uploads are long single requests
+    envoyService:
+      loadBalancerIP: 10.0.0.10 # optional; keeps DNS valid across re-creation
+```
+
+The chart creates three objects for the control plane: the `Gateway`, the
+`HTTPRoute` that attaches to its `https` listener and sends `/` to the console
+Service, and the `EnvoyProxy` that pins the proxy's Service and Deployment to
+`taas-console`. The listener pins `console.hostname` (the hostname is a chart
+value, unlike the inference hostname), so a mismatch cannot silently serve
+another site's certificate.
+
+1. Create the TLS Secret in the release namespace:
+
+   ```bash
+   kubectl -n <namespace> create secret tls taas-console-tls \
+     --cert=fullchain.pem --key=privkey.pem
+   ```
+
+   Override the name with `console.gateway.tlsSecretName`.
+
+2. Find the control-plane Gateway's address and point `console.hostname` at
+   it:
+
+   ```bash
+   kubectl -n <namespace> get gateway taas-console \
+     -o jsonpath='{.status.addresses[0].value}'
+   ```
+
+The address differs from the inference Gateway's; pointing the console
+hostname at `taas-inference` returns 404 because inference has no console
+route. With an internal Keycloak, set `dependencies.keycloak.internal.redirectUri`
+and `webOrigin` to the console URL. On an air-gapped cluster set
+`console.gateway.envoyImage` (and `dataPlane.gateway.envoyImage` for the
+data-plane proxy) to the mirrored Envoy image: Envoy Gateway's default Envoy
+image is pulled from its own registry, which an offline node cannot reach.
+When `console.gateway.enabled` is false (the default), expose the console
+through the platform Gateway or a Service as described under
+[Exposing the console](#exposing-the-console).
+
+### Data-plane Gateway (`taas-inference`)
+
+`dataPlane.enabled` creates the data-plane `Gateway` alongside its own
+`EnvoyProxy`. It uses the Envoy Gateway GatewayClass
+(`dataPlane.gateway.className`, `eg` by default) and does **not** pin the
+inference hostname on its listener: the hostname is a console setting the
+server applies to the route, so changing it does not need a Helm upgrade.
 
 Two things an operator must provide:
 
@@ -250,7 +314,7 @@ separately, with their own charts and their own documentation:
 
 | Component | Needed for | Chart values that depend on it | Official installation guide |
 | --- | --- | --- | --- |
-| Gateway API CRDs + Envoy Gateway | exposing the console through a Gateway; the data-plane gateway plugin | `dataPlane.enabled`, `gatewayPlugin.enabled`, `modelRouter.enabled` | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| Gateway API CRDs + Envoy Gateway | the chart-owned control-plane and data-plane Gateways, and the data-plane gateway plugin | `console.gateway.enabled`, `dataPlane.enabled`, `gatewayPlugin.enabled`, `modelRouter.enabled` | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | Envoy AI Gateway (extension) | serves `InferencePool` backends and injects the endpoint picker; required by `dataPlane.epp.enabled` | `dataPlane.epp.enabled` | [Envoy AI Gateway](https://aigateway.envoyproxy.io/) |
 | KServe | inference serving: `LLMInferenceService` (model replicas, canary releases, traffic split) | `dataPlane.backend`, `controller.config.runtime.gateway.*` | [KServe](https://kserve.github.io/docs/) |
 | Volcano | gang scheduling and priority preemption; the PriorityClasses the values name | `controller.config.controller.scheduling` | [Volcano](https://volcano.sh/en/docs/installation/) |
@@ -260,8 +324,9 @@ separately, with their own charts and their own documentation:
 | HAMi (optional) | GPU slicing only (vGPU partitioning); its heterogeneous accelerator management, device plugin and scheduler are not used | `vgpu.hami.*` (config file) | [HAMi](https://project-hami.io/docs/get-started/deploy-with-helm) |
 | cert-manager (optional) | issuing the console and inference certificates | — | [cert-manager](https://cert-manager.io/docs/installation/helm/) |
 
-Defaults keep the requirements at zero: `dataPlane.enabled`, `gatewayPlugin.enabled`
-and `taasServer.harbor.hostname` are off/empty, and an empty
+Defaults keep the requirements at zero: `console.gateway.enabled`,
+`dataPlane.enabled`, `gatewayPlugin.enabled` and `taasServer.harbor.hostname`
+are off/empty, and an empty
 `controller.config.controller.scheduling` leaves inference pods on the cluster's
 default scheduler. The step-by-step path, including the cluster preparation the
 chart cannot do for you, is the
@@ -291,8 +356,8 @@ Resource names carry the release name and the chart name: release `taas` + chart
 
 ```bash
 kubectl --namespace taas get svc -l app.kubernetes.io/component=server
-kubectl --namespace taas port-forward svc/taas-go-taas-server 9091:9091
-# console: http://127.0.0.1:9091/ · admin console: http://127.0.0.1:9091/admin
+kubectl --namespace taas port-forward svc/taas-go-taas-console 8080:8080
+# console: http://127.0.0.1:8080/ · admin console: http://127.0.0.1:8080/admin
 # sign in as "admin" with auth.seedSso.adminLocalPassword
 ```
 
@@ -300,8 +365,11 @@ kubectl --namespace taas port-forward svc/taas-go-taas-server 9091:9091
 
 The chart deploys the console as its own `Deployment/<release>-console` and
 `Service/<release>-console` (nginx serving the Vite bundle, proxying `/api/` to
-the server's gateway). The chart creates no Ingress or HTTPRoute for it. Attach
-it to the Gateway that terminates TLS for your hostname (see
+the server's gateway). With `console.gateway.enabled` the chart also creates the
+control-plane `Gateway/taas-console`, its `HTTPRoute` and its `EnvoyProxy`, and
+you only supply the TLS Secret and DNS (see
+[One Gateway per plane](#one-gateway-per-plane)). Otherwise attach the console
+to the Gateway that terminates TLS for your hostname (see
 [Gateway API and Envoy Gateway](../../../site/docs/getting-started/installation.md#31-gateway-api-and-envoy-gateway)):
 
 ```yaml
@@ -467,6 +535,12 @@ Three mechanisms, highest precedence first:
 | `taasServer.livenessProbe` / `readinessProbe` | enabled | HTTP probes on the monitor port |
 | `console.enabled` / `replicaCount` | `true` / `1` | deploy the standalone frontend (nginx) |
 | `console.service.type` / `port` | `ClusterIP` / `8080` | the console's Service |
+| `console.hostname` | `""` | public console hostname; required when `console.gateway.enabled` is true |
+| `console.gateway.enabled` | `false` | create the control-plane `taas-console` Gateway, console HTTPRoute and EnvoyProxy |
+| `console.gateway.name` / `className` / `tlsSecretName` | `taas-console` / `eg` / `taas-console-tls` | Gateway object name, GatewayClass and the TLS Secret covering `console.hostname` |
+| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | Envoy image override for the control-plane proxy; console route request timeout |
+| `console.gateway.envoyProxy.apiVersion` | `config.gateway.envoyproxy.io/v1alpha1` | API version of the control-plane EnvoyProxy (`gateway.envoyproxy.io/v1alpha1` on older Envoy Gateway) |
+| `console.gateway.envoyService.loadBalancerIP` | `""` | pin the control-plane Envoy Service address |
 | `console.proxyPass` | `""` | the gateway `/api/` is proxied to; defaults to the server service |
 | `console.extraEnv` / `extraVolumes` / `extraVolumeMounts` | `[]` | escape hatches for the console pod |
 | `controller.enabled` / `replicaCount` | `true` / `2` | deploy the reconciler; two replicas for high availability |
@@ -500,7 +574,7 @@ Three mechanisms, highest precedence first:
 | `harbor.hostname` / `project` / `username` | `""` / `taas` / `""` | the internal registry: image import and upload are disabled while `hostname` is empty (`taasServer.harbor.*` is an accepted alias) |
 | `harbor.password` / `existingSecret` / `existingSecretKey` | `""` / `""` / `harbor-password` | push credential, inline or from an existing Secret |
 | `harbor.uploadMaxArchiveBytes` | `0` (8 GiB) | largest image archive the upload endpoint accepts |
-| `dataPlane.enabled` / `hostname` | `false` / `""` | publish the inference gateway under a hostname through the chart-owned Gateway |
+| `dataPlane.enabled` / `hostname` | `false` / `""` | publish the inference gateway under a hostname through the chart-owned `taas-inference` Gateway and its EnvoyProxy |
 | `dataPlane.epp.enabled` | `false` | route self-hosted models through the KServe `InferencePool`/endpoint picker; the data-plane Gateway must run the Envoy AI Gateway extension |
 | `dataPlane.parentRef.name` / `namespace` / `sectionName` | `taas-inference` / release ns / `https` | the Gateway that terminates TLS for the inference host |
 | `gatewayPlugin.enabled` / `failOpen` / `cacheTTL` / `verifyTimeout` | `false` / `false` / `30s` / `500ms` | the Wasm filter that verifies API keys and reports metered usage |

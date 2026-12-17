@@ -6,8 +6,12 @@
 
 | 资源 | 生成条件 | 说明 |
 | --- | --- | --- |
-| `Deployment/<release>-server` | 始终 | `taas-server`：gRPC（9090）、REST 网关与内置管理控制台（9091）、指标与健康检查（9092） |
+| `Deployment/<release>-server` | 始终 | `taas-server`：gRPC（9090）、REST 网关（9091）、指标与健康检查（9092）；服务端镜像仅提供 API，不内嵌前端 |
 | `Service/<release>-server` | 始终 | 默认 ClusterIP；同时发布 gRPC 与监控端口 |
+| `Deployment/<release>-console` | `console.enabled` | `taas-console`：独立前端（nginx 提供 Vite 产物），并把 `/api/` 代理到服务端网关 |
+| `Service/<release>-console` | `console.enabled` | 默认 ClusterIP；控制台的 HTTP 端口 |
+| `Gateway/taas-console`、`HTTPRoute/taas-console`、`EnvoyProxy/taas-console` | `console.gateway.enabled` | 控制面入口：用 TLS 承载 `console.hostname`，把 `/` 路由到控制台 Service，并把 Envoy Service/Deployment 固定为 `taas-console` |
+| `Gateway/taas-inference`、`EnvoyProxy/taas-inference` | `dataPlane.enabled` | 数据面入口：用 TLS 承载推理域名，拥有独立的 Envoy Service/Deployment；服务端在其上发布 `HTTPRoute/taas-data-plane` |
 | `ServiceAccount`、`ClusterRole`、`ClusterRoleBinding` | `controller.rbac.create` | 控制器调谐推理负载所需的权限 |
 | `Deployment/<release>-controller` | 始终 | 消费期望状态消息流并驱动 Kubernetes |
 | `Namespace/<推理命名空间>` | `controller.createNamespace` | 控制器管理的命名空间，取自 `controller.config.controller.namespace` |
@@ -40,18 +44,68 @@ gatewayPlugin:
 需要重启数据面 Envoy Deployment —— Envoy 按 worker 缓存 Wasm 虚拟机，重启也是重新拉取代码的过程。全新安装
 时这一步自动完成。
 
-## 数据面有独立的网关
+## 每个平面各有自己的网关
 
-`dataPlane.enabled` 还会创建一个名为 `taas-inference` 的 `Gateway`，使推理流量与管理流量不共用代理：
+Chart 可以同时拥有两个南北向 `Gateway`，每个都配独立的 `EnvoyProxy`（因此各自拥有独立的 Envoy Service 与 Deployment），
+管理流量与推理流量不会共用代理或生命周期：
 
 | | 控制面 | 数据面 |
 | --- | --- | --- |
-| Gateway | 平台自有的 | `taas-inference`（本 Chart） |
-| 承载 | `taas.<域名>` 与平台其他站点 | 仅推理域名 |
-| 地址 | 平台网关的地址 | 独立的 LoadBalancer 地址 |
+| Gateway | `taas-console`（本 Chart，`console.gateway.enabled`） | `taas-inference`（本 Chart，`dataPlane.enabled`） |
+| 路由 | `HTTPRoute/taas-console`（本 Chart） | `HTTPRoute/taas-data-plane`（服务端发布） |
+| 承载 | 控制台域名；nginx 再把 `/api/` 代理到服务端 | 仅推理域名 |
+| EnvoyProxy → Envoy Service/Deployment | `taas-console` | `taas-inference` |
+| 地址 | 独立的 LoadBalancer 地址 | 独立的 LoadBalancer 地址 |
 
-它使用 Envoy Gateway 自带的 GatewayClass（`dataPlane.gateway.className`，默认 `eg`），并且**不会**在监听器上固定推理域名：域名是
-控制台的设置项，由服务端写入路由，因此修改域名无需 `helm upgrade`。
+两个网关都**默认关闭**：默认渲染不创建任何 Gateway API 或 Envoy Gateway 对象。启用任一网关都需要先安装
+Gateway API CRD 与 Envoy Gateway，并在 Release 命名空间准备覆盖对应域名的 TLS Secret。
+
+### 控制面 Gateway（`taas-console`）
+
+```yaml
+console:
+  hostname: taas.example.com
+  gateway:
+    enabled: true
+    name: taas-console          # Gateway、HTTPRoute 与 EnvoyProxy 的名称
+    className: eg
+    tlsSecretName: taas-console-tls
+    requestTimeout: 900s        # 模型/镜像上传是长请求
+    envoyService:
+      loadBalancerIP: 10.0.0.10 # 可选；Gateway 重建后仍保持 DNS 有效
+```
+
+Chart 为控制面创建三个对象：`Gateway`；挂到其 `https` 监听器、把 `/` 送到控制台 Service 的 `HTTPRoute`；
+以及把代理的 Service 与 Deployment 固定为 `taas-console` 的 `EnvoyProxy`。监听器会固定 `console.hostname`
+（与推理域名不同，控制台域名是 Chart 配置项），避免域名不匹配时静默返回其他站点的证书。
+
+1. 在 Release 命名空间创建 TLS Secret：
+
+   ```bash
+   kubectl -n <namespace> create secret tls taas-console-tls \
+     --cert=fullchain.pem --key=privkey.pem
+   ```
+
+   可用 `console.gateway.tlsSecretName` 改名。
+
+2. 查看控制面 Gateway 地址，并把 `console.hostname` 的 DNS 指向它：
+
+   ```bash
+   kubectl -n <namespace> get gateway taas-console \
+     -o jsonpath='{.status.addresses[0].value}'
+   ```
+
+该地址与推理 Gateway 的不同；把控制台域名指到 `taas-inference` 会返回 404，因为推理网关没有控制台路由。
+使用内置 Keycloak 时，请把 `dependencies.keycloak.internal.redirectUri` 与 `webOrigin` 设为控制台地址。
+在气隙集群中，请把 `console.gateway.envoyImage`（以及数据面代理的 `dataPlane.gateway.envoyImage`）设为镜像后的
+Envoy 镜像：Envoy Gateway 默认从自己的仓库拉取 Envoy 镜像，离线节点无法访问。
+`console.gateway.enabled` 为 false（默认）时，仍按[暴露控制台](#暴露控制台)一节通过平台 Gateway 或 Service 暴露控制台。
+
+### 数据面 Gateway（`taas-inference`）
+
+`dataPlane.enabled` 会创建数据面 `Gateway` 及其独立的 `EnvoyProxy`。它使用 Envoy Gateway 自带的 GatewayClass
+（`dataPlane.gateway.className`，默认 `eg`），并且**不会**在监听器上固定推理域名：域名是控制台的设置项，由服务端写入路由，
+因此修改域名无需 `helm upgrade`。
 
 运维需要提供两样东西：
 
@@ -170,7 +224,7 @@ Chart 部署平台本身，不部署其基础设施。以下组件需用各自�
 
 | 组件 | 用途 | 相关 values | 官方安装文档 |
 | --- | --- | --- | --- |
-| Gateway API CRD + Envoy Gateway | 通过 Gateway 暴露控制台；数据面网关插件 | `dataPlane.enabled`、`gatewayPlugin.enabled` | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| Gateway API CRD + Envoy Gateway | Chart 自建的控制面/数据面 Gateway，以及数据面网关插件 | `console.gateway.enabled`、`dataPlane.enabled`、`gatewayPlugin.enabled` | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | Envoy AI Gateway（扩展） | 提供 `InferencePool` 后端与 endpoint picker 注入；`dataPlane.epp.enabled` 依赖它 | `dataPlane.epp.enabled` | [Envoy AI Gateway](https://aigateway.envoyproxy.io/) |
 | KServe | 推理服务：`LLMInferenceService`（模型副本、灰度发布、流量拆分） | `dataPlane.backend`、`controller.config.runtime.gateway.*` | [KServe](https://kserve.github.io/docs/) |
 | Volcano | Gang 调度与优先级抢占；values 中引用的 PriorityClass | `controller.config.controller.scheduling` | [Volcano](https://volcano.sh/en/docs/installation/) |
@@ -180,7 +234,7 @@ Chart 部署平台本身，不部署其基础设施。以下组件需用各自�
 | HAMi（可选） | 仅 GPU 切分（vGPU 切分）；暂未使用其异构卡纳管、设备插件与调度 | `vgpu.hami.*`（配置文件） | [HAMi](https://project-hami.io/docs/get-started/deploy-with-helm) |
 | cert-manager（可选） | 签发控制台与推理域名证书 | — | [cert-manager](https://cert-manager.io/docs/installation/helm/) |
 
-默认值让必需项降为零：`dataPlane.enabled`、`gatewayPlugin.enabled` 为关闭，`harbor.hostname` 为空，
+默认值让必需项降为零：`console.gateway.enabled`、`dataPlane.enabled`、`gatewayPlugin.enabled` 为关闭，`harbor.hostname` 为空，
 `controller.config.controller.scheduling` 为空时推理 Pod 使用集群默认调度器。包含 Chart 无法代劳的集群
 准备的逐步路径见[安装与部署指南](../../../site/docs/getting-started/installation.zh-cn.md)。
 
@@ -203,8 +257,8 @@ disabled`）：平台在自己的账号体系中 seed 管理员 `admin`，密码
 
 ```bash
 kubectl --namespace taas get svc -l app.kubernetes.io/component=server
-kubectl --namespace taas port-forward svc/taas-go-taas-server 9091:9091
-# 控制台：http://127.0.0.1:9091/ · 管理控制台：http://127.0.0.1:9091/admin
+kubectl --namespace taas port-forward svc/taas-go-taas-console 8080:8080
+# 控制台：http://127.0.0.1:8080/ · 管理控制台：http://127.0.0.1:8080/admin
 # 用 "admin" 与 auth.seedSso.adminLocalPassword 登录
 ```
 
@@ -214,7 +268,10 @@ RabbitMQ 尚在启动期间服务端可能重启一两次，随后自动收敛�
 
 ### 暴露控制台
 
-Chart 不为控制台创建 Ingress 或 HTTPRoute。请把它挂载到为你的域名终止 TLS 的 Gateway 上（参见
+Chart 把控制台部署为独立的 `Deployment/<release>-console` 与 `Service/<release>-console`（nginx 提供 Vite 产物，
+并把 `/api/` 代理到服务端网关）。开启 `console.gateway.enabled` 后，Chart 还会创建控制面 `Gateway/taas-console`、
+对应的 `HTTPRoute` 与 `EnvoyProxy`，此时只需提供 TLS Secret 与 DNS（见[每个平面各有自己的网关](#每个平面各有自己的网关)）。
+未开启 `console.gateway.enabled` 时，Chart 不为控制台创建 Ingress 或 HTTPRoute，请把它挂载到为你的域名终止 TLS 的 Gateway 上（参见
 [Gateway API 与 Envoy Gateway](../../../site/docs/getting-started/installation.zh-cn.md#31-gateway-api-与-envoy-gateway)）：
 
 ```yaml
@@ -239,14 +296,14 @@ spec:
             value: /
       backendRefs:
         - kind: Service
-          name: taas-go-taas-server
-          port: 9091
+          name: taas-go-taas-console
+          port: 8080
       timeouts:
         request: 900s      # 模型与镜像上传都是长时间的单次请求
 ```
 
-也可以把 `taasServer.service.type` 设为 `NodePort` 或 `LoadBalancer`，并在前面放自己的代理；无论哪种方式，
-都应在控制台之前终止 TLS。
+也可以把 `console.service.type` 设为 `NodePort` 或 `LoadBalancer`，并在前面放自己的代理；无论哪种方式，
+都应在控制台之前终止 TLS。控制台 nginx 把 `/api/` 代理到服务端网关（`TASS_PROXY_PASS`，默认 `<release>-server` Service）。
 
 ## 连接外部依赖
 
@@ -352,6 +409,15 @@ secrets:
 | `taasServer.config` / `secretConfig` | `{}` | `configs/*.yaml` 覆盖项 |
 | `taasServer.extraEnv` / `extraVolumes` / `extraVolumeMounts` | `[]` | 逃生舱：共享权重文件系统、`secretKeyRef` 等 |
 | `taasServer.livenessProbe` / `readinessProbe` | 启用 | 基于监控端口的 HTTP 探针 |
+| `console.enabled` / `replicaCount` | `true` / `1` | 是否部署独立前端（nginx）及副本数 |
+| `console.service.type` / `port` | `ClusterIP` / `8080` | 控制台 Service |
+| `console.hostname` | `""` | 控制台公网域名；`console.gateway.enabled` 为 true 时必填 |
+| `console.gateway.enabled` | `false` | 创建控制面 `taas-console` Gateway、控制台 HTTPRoute 与 EnvoyProxy |
+| `console.gateway.name` / `className` / `tlsSecretName` | `taas-console` / `eg` / `taas-console-tls` | Gateway 对象名、GatewayClass 与覆盖控制台域名的 TLS Secret |
+| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | 控制面 Envoy 镜像覆盖；控制台路由请求超时 |
+| `console.gateway.envoyProxy.apiVersion` | `config.gateway.envoyproxy.io/v1alpha1` | 控制面 EnvoyProxy 的 API 版本（旧版 Envoy Gateway 用 `gateway.envoyproxy.io/v1alpha1`） |
+| `console.gateway.envoyService.loadBalancerIP` | `""` | 固定控制面 Envoy Service 地址 |
+| `console.proxyPass` | `""` | `/api/` 代理到的网关；默认服务端 Service |
 | `controller.enabled` / `replicaCount` | `true` / `2` | 是否部署控制器及副本数；默认 2 副本以支持高可用 |
 | `controller.leaderElection.enabled` | `true` | 通过 `coordination.k8s.io` Lease 选举唯一活跃副本；副本数大于 1 时必须开启，否则每个副本都会消费整条期望状态流 |
 | `controller.leaderElection.leaseName` / `namespace` | `""` / `""` | Lease 名称与命名空间；留空分别使用控制器名称与 release 命名空间 |
@@ -383,7 +449,7 @@ secrets:
 | `harbor.hostname` / `project` / `username` | `""` / `taas` / `""` | 内部镜像仓库；`hostname` 为空时镜像导入与上传关闭（`taasServer.harbor.*` 为兼容别名） |
 | `harbor.password` / `existingSecret` / `existingSecretKey` | `""` / `""` / `harbor-password` | 推送凭据，可用内联值或已有 Secret |
 | `harbor.uploadMaxArchiveBytes` | `0`（8 GiB） | 上传端点接受的镜像包大小上限 |
-| `dataPlane.enabled` / `hostname` | `false` / `""` | 通过 Chart 创建的 Gateway 以某个域名发布推理网关 |
+| `dataPlane.enabled` / `hostname` | `false` / `""` | 通过 Chart 创建的 `taas-inference` Gateway 与 EnvoyProxy 以某个域名发布推理网关 |
 | `dataPlane.epp.enabled` | `false` | 自托管模型走 KServe `InferencePool`/endpoint picker；数据面 Gateway 必须运行 Envoy AI Gateway 扩展 |
 | `dataPlane.parentRef.name` / `namespace` / `sectionName` | `taas-inference` / 发布命名空间 / `https` | 为推理域名终止 TLS 的 Gateway |
 | `gatewayPlugin.enabled` / `failOpen` / `cacheTTL` / `verifyTimeout` | `false` / `false` / `30s` / `500ms` | 校验 API Key 并上报计量的 Wasm 过滤器 |

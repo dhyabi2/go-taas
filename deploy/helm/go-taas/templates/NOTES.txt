@@ -10,6 +10,14 @@ Endpoints:
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "go-taas.console.name" . }} {{ $consolePort }}:{{ $consolePort }}
   console:  http://127.0.0.1:{{ $consolePort }}/
   REST API: http://127.0.0.1:{{ $consolePort }}/api/v1/...
+{{- $consoleGw := $console.gateway | default dict }}
+{{- if $consoleGw.enabled }}
+  # Control-plane Gateway ({{ $consoleGw.name | default "taas-console" }}) for {{ $console.hostname | default "the console hostname" }}:
+  kubectl --namespace {{ .Release.Namespace }} get gateway {{ $consoleGw.name | default "taas-console" }} \
+    -o jsonpath='{.status.addresses[0].value}{"\n"}'
+  Point the console hostname's DNS at that address. The Gateway terminates TLS
+  with Secret {{ $consoleGw.tlsSecretName | default "taas-console-tls" }}, which must cover the hostname.
+{{- end }}
 {{- else }}
   # The server's gateway (API only; the console is not deployed):
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "go-taas.server.name" . }} {{ .Values.taasServer.service.gateway.port }}:{{ .Values.taasServer.service.gateway.port }}

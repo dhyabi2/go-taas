@@ -20,18 +20,19 @@
 
 | 平面 | 工作负载 | 入口 | 承载 |
 | --- | --- | --- | --- |
-| 控制面 | `taasServer`（Deployment：`grpc-gateway` 前端 + 统一 gRPC Server） | 平台 Gateway 上控制台主机名的路由（如 `taas.example.com`） | `/api/v1/*`、`/api/v1/admin/*`、控制台 |
-| 数据面 | KServe Envoy 网关（`taas-inference` Gateway → Envoy 代理 Service） | 平台 Gateway 上推理主机名的路由（如 `api.example.com`） | `/v1/chat/completions`、`/v1/embeddings` 等 |
+| 控制面 | `taasServer`（Deployment：`grpc-gateway` 前端 + 统一 gRPC Server），前置控制台 Service；开启 `console.gateway.enabled` 时再由 Chart 自建的 `taas-console` Gateway → 其 Envoy 承载 | `taas-console` Gateway 上控制台主机名的路由（如 `taas.example.com`）；未启用自建 Gateway 时为平台 Gateway 上的路由 | `/api/v1/*`、`/api/v1/admin/*`、控制台 |
+| 数据面 | KServe Envoy 网关（`taas-inference` Gateway → 独立 `EnvoyProxy` → Envoy 代理 Service） | `taas-inference` Gateway 上的路由（服务端发布 `taas-data-plane`，承载推理主机名如 `api.example.com`） | `/v1/chat/completions`、`/v1/embeddings` 等 |
 
 - **控制面**承载平台自身的 API——SSO 登录、用户与组织、API Key、模型与镜像管理、推理服务编排、定价与账单。其 HTTP 前端由 `grpc-gateway` 从 Protobuf 契约生成，背后是统一的 gRPC Server。
 - **数据面**承载推理 API。**Envoy** 面向智能体 / SDK 等程序化调用方终结请求；鉴权、计量与路由由**Wasm 插件**在网关侧完成。
-- **独立部署**：两个平面各自扩缩容、升级与故障，互不影响——推理网关过载或升级不会让平台管理不可用，控制面滚动发布也不会打断在途的流式响应。
+- **独立部署**：两个平面各自扩缩容、升级与故障，互不影响——推理网关过载或升级不会让平台管理不可用，控制面滚动发布也不会打断在途的流式响应。Chart 可同时拥有两个 Gateway（`taas-console` 与 `taas-inference`），各自配备独立的 `EnvoyProxy`，因此每个平面都有独立的 Envoy 进程、Service 与 Deployment。
 
 #### 1.1.1 分离是如何落地的
 
 | 规则 | 作用 |
 | --- | --- |
-| 路由只有一个所有者 | 打开 `dataPlane.enabled` 并设置 `dataPlane.hostname` 后，由**服务端**（而非 Chart）创建 `HTTPRoute` 与跨命名空间 `ReferenceGrant`。Chart 与服务端不再同时写 `spec.hostnames`，Helm 升级与控制台保存不会互相覆盖主机名。 |
+| 路由只有一个所有者 | 打开 `dataPlane.enabled` 并设置 `dataPlane.hostname` 后，由**服务端**（而非 Chart）创建 `HTTPRoute` 与跨命名空间 `ReferenceGrant`。Chart 与服务端不再同时写 `spec.hostnames`，Helm 升级与控制台保存不会互相覆盖主机名。控制面 `HTTPRoute/taas-console` 由 Chart 持有，因为 `console.hostname` 是 Chart 配置项而非运行期设置。 |
+| 每个 Gateway 配独立 EnvoyProxy | 每个由 Chart 创建的 Gateway 都指定自己的 `EnvoyProxy`（`taas-console`、`taas-inference`），并固定该代理的 Envoy Service 与 Deployment。Envoy Gateway 因此为每个平面运行独立 Envoy：一侧的重载、升级、错误配置或流量尖峰不会到达另一侧。 |
 | 先发布后落库 | 保存主机名会先调谐路由、再落库；路由无法发布时以 `12909` 失败，而不是对外公布一个返回 404 的端点。 |
 | 自愈 | 周期性重同步会重新发布路由：被误删的路由自行修复，全新安装也会自动发布初始主机名，无需有人打开控制台。清空主机名是空操作，误操作不会把数据面下线。 |
 | 两种地址 | 对外给用户**公网**地址，平台自身调用（控制台试用）优先使用**集群内**地址——公网主机名在 Pod 内不一定可解析，绕回公网入口还会多出一次正是拆分要避免的跳转。集群内无法解析公网名称时设置 `inference_gateway_internal_url`。 |
@@ -311,6 +312,7 @@ flowchart TD
 - **实现**：`grpc-gateway` 从 Protobuf 契约自动生成 HTTP/JSON 代理与 OpenAPI 文档，业务逻辑完全在统一 gRPC Server 内；
 - **承载能力**：SSO 联邦登录入口（授权发起与回调）、模型与镜像管理、推理服务编排、API Key 与组织管理、定价与账单查询等；
 - **不承载推理流量**：与推理数据面完全分离，便于独立发布与故障隔离；
+- **由 Chart 管理时拥有独立 Envoy**：开启 `console.gateway.enabled` 后，Chart 创建 `Gateway/taas-console`、`HTTPRoute/taas-console`（请求超时 900s，覆盖上传）及其独立 `EnvoyProxy`；Envoy 为 `console.hostname` 终止 TLS 并转发到控制台 Service，由 nginx 提供 SPA 并把 `/api/` 代理到 `taasServer`。未开启时控制台路由挂在运维自有的平台 Gateway 上；
 - **管理员/用户面分离**：普通用户控制台位于 `/`（API `/api/v1/*`），管理控制台位于 `/admin`（API `/api/v1/admin/*`），两者为独立面、独立会话与独立登录流程（特性 #17、#22）；携带错误面会话的请求会在进入任何 handler 之前被拒绝。用户账户类 API（登录、注册）位于 `/api/v1/auth/*`，管理控制台 Web 页面位于 `/admin` 路径前缀（`/admin/models`、`/admin/inference-services`、`/admin/api-keys` 等）。
 
 ### 3.2 数据面（推理）Gateway：Envoy + Wasm
@@ -557,13 +559,13 @@ sequenceDiagram
 | --- | --- | --- |
 | **Pod 网络（东西向）** | Pod 之间与 Pod 到 Service 的流量 | 由标准 CNI 插件提供扁平 Pod 网络与 IPAM；26 个微服务、Controller、两个 Gateway 与推理实例都运行在该网络之上 |
 | **服务发现** | 为 26 个微服务模块与 Controller 提供稳定寻址 | 按暴露单元（gRPC Server、两个 Gateway、消息队列、Redis、PostgreSQL）各建一个 ClusterIP Service，经 CoreDNS 解析；模块间为进程内调用，服务发现只用于工作负载之间 |
-| **南北向入口** | 集群外访问控制台与 API | 由 Envoy Gateway 终结 TLS，并把 `/`（普通用户控制台）、`/admin`（管理控制台）、`/v1/*`（推理 API）、`/api/v1/*` 路由到控制面 Gateway 或推理 Gateway |
+| **南北向入口** | 集群外访问控制台与 API | Envoy Gateway 在两个独立 Gateway 上终结 TLS：`taas-console`（控制面，`/` 与 `/admin` 到控制台 Service，由 nginx 把 `/api/v1/*` 代理到 `taasServer`）与 `taas-inference`（数据面，`/v1/*` 到模型路由/引擎）。Chart 可同时拥有两者；每个 Gateway 各配一个 `EnvoyProxy`，拥有独立地址与生命周期 |
 | **隔离与策略** | 控制面、数据面与租户之间的爆炸半径收敛 | 命名空间隔离 + NetworkPolicy 只放行拓扑图中的流量（控制台 → Gateway、Gateway → gRPC Server/数据面、gRPC Server ↔ 消息队列、Controller → Kubernetes API、推理服务 → 权重存储）；`provider` 到外部大模型端点、`webhook` 到客户端的出向流量显式放行 |
 | **传输分层** | 将高带宽推理流量与管理流量分离 | 控制面使用常规以太网；推理数据链路（请求/响应、KV Cache 传输、多卡通信）可选走 RDMA 网络（RoCE / InfiniBand） |
 
 - **物理/逻辑分离**：推理的大流量与低时延诉求走 RDMA，控制面走常规网络，避免相互干扰；
 - **按需启用**：RDMA 是推理网络的增强能力，未部署 RDMA 时推理流量可回落至常规网络；
-- **故障收敛**：控制面 Gateway 与推理 Gateway 是相互独立的 Envoy Gateway 后端，拥有各自的 Service 与 Deployment，推理链路的网络或升级故障不会阻塞平台管理流量，反之亦然；
+- **故障收敛**：控制面 Gateway（`taas-console`）与推理 Gateway（`taas-inference`）是相互独立的 Envoy Gateway 体系，各自拥有 `EnvoyProxy` 以及独立的 Envoy Service 与 Deployment；推理链路的网络、配置或升级故障不会阻塞平台管理流量，反之亦然；
 - **出向访问**：只有 `provider`（外部大模型提供方，只做 connect 式五态探测）、`webhook`（客户 HTTPS 端点）与 `model`（模型仓库下载）需要访问集群外网络，其余组件全部停留在集群网络内部。
 
 ---

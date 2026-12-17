@@ -156,7 +156,7 @@ Install these with their own charts — the platform does not vendor them:
 
 | Component | Needed for | Official installation guide |
 | --- | --- | --- |
-| Gateway API CRDs + Envoy Gateway | exposing the console through a Gateway with TLS | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
+| Gateway API CRDs + Envoy Gateway | the chart-owned control-plane (`taas-console`) and data-plane (`taas-inference`) Gateways with TLS, each with its own EnvoyProxy | [Gateway API](https://gateway-api.sigs.k8s.io/guides/) · [Envoy Gateway](https://gateway.envoyproxy.io/docs/install/install-helm/) |
 | KServe | inference serving (`LLMInferenceService`, `InferencePool`, presets) | [KServe installation](https://kserve.github.io/docs/install/kserve) |
 | Volcano | gang scheduling + priority preemption | [Volcano](https://volcano.sh/en/docs/installation/) |
 | JuiceFS CSI (or any RWX storage) | model weights shared by the control plane and inference pods | [JuiceFS CSI](https://juicefs.com/docs/csi/getting_started/) |
@@ -187,12 +187,14 @@ and add the shared weights PVC, the Harbor registry and the Volcano scheduling b
 ### 4. Open the console
 
 ```bash
-kubectl --namespace taas port-forward svc/taas-go-taas-server 9091:9091
-# end-user console: http://127.0.0.1:9091/ · admin console: http://127.0.0.1:9091/admin
+kubectl --namespace taas port-forward svc/taas-go-taas-console 8080:8080
+# end-user console: http://127.0.0.1:8080/ · admin console: http://127.0.0.1:8080/admin
 ```
 
 Sign in as `admin` with the password from `auth.seedSso.adminLocalPassword`. To expose it on a real
-hostname behind a Gateway, apply the [console HTTPRoute](./site/docs/getting-started/installation.md#option-b--gateway-api-httproute-with-real-dns-and-tls)
+hostname, enable the [chart-owned control-plane Gateway](./site/docs/getting-started/installation.md#option-b--control-plane-gateway-owned-by-the-chart-taas-console)
+(`console.gateway.enabled`, `taas-console` + its own `EnvoyProxy`), or attach a
+[manual HTTPRoute](./site/docs/getting-started/installation.md#option-c--manual-httproute-on-the-shared-platform-gateway)
 with `timeouts.request: 900s` (model and image uploads are long transfers).
 
 > Resource names are prefixed with the release name and the chart name: release `taas` + chart

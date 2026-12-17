@@ -35,7 +35,7 @@
 ## 请求怎么到达模型
 
 ```
-客户端 ──TLS──▶ 平台 Gateway（https 监听器）
+客户端 ──TLS──▶ 数据面 Gateway taas-inference（https 监听器）
                    │  Wasm：API Key、余额、用量计量
                    ▼
               模型路由 ──▶ 内部 listener 上的 KServe 路由

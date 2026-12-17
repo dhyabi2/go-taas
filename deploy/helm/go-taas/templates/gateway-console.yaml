@@ -1,0 +1,106 @@
+{{- $console := .Values.console | default dict }}
+{{- $gw := $console.gateway | default dict }}
+{{- if $gw.enabled }}
+{{- if not $console.enabled }}
+{{- fail "console.gateway.enabled requires console.enabled=true: the control-plane Gateway routes console traffic to the console Service" }}
+{{- end }}
+{{- $name := $gw.name | default "taas-console" }}
+{{- $host := ($console.hostname | default ($gw.hostname | default "")) | trim }}
+{{- if not $host }}
+{{- fail "console.gateway.enabled requires console.hostname (for example taas.example.com)" }}
+{{- end }}
+{{- if or (contains "://" $host) (contains "/" $host) }}
+{{- fail (printf "console.hostname must be a bare hostname without scheme or path, got %q" $host) }}
+{{- end }}
+{{- if and .Values.dataPlane.enabled (eq $name (((.Values.dataPlane | default dict).gateway | default dict).name | default "taas-inference")) }}
+{{- fail (printf "console.gateway.name %q is already used by the data-plane Gateway; the two Gateways must be separate objects with separate Envoy proxies" $name) }}
+{{- end }}
+{{- $svc := $console.service | default dict }}
+{{- $port := $svc.port | default 8080 }}
+{{- $ep := $gw.envoyProxy | default dict }}
+{{- $epAPIVersion := $ep.apiVersion | default "config.gateway.envoyproxy.io/v1alpha1" }}
+{{- $epGroup := $epAPIVersion | splitList "/" | first }}
+{{/*
+The dedicated control-plane Gateway.
+
+Management and inference traffic must not share a proxy. This Gateway is the
+control-plane counterpart of `dataPlane.gateway`: it terminates TLS for the
+console hostname and fronts the console Service, while `taas-inference`
+carries only inference. Each owns its own EnvoyProxy, so each gets a distinct
+Envoy Deployment and Service and a fault, reload or upgrade in one plane never
+takes the other down.
+
+Unlike the data-plane listener, this one pins the console hostname: the
+hostname is chart-managed (not a console setting), so the route and listener
+can only converge on the value in values.yaml. A hostname mismatch fails the
+route attachment instead of silently serving another site's certificate.
+*/}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "go-taas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  gatewayClassName: {{ $gw.className | default "eg" }}
+  infrastructure:
+    parametersRef:
+      group: {{ $epGroup }}
+      kind: EnvoyProxy
+      name: {{ $name }}
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: {{ $host | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: {{ $gw.tlsSecretName | default "taas-console-tls" }}
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+{{/*
+The console route. One backend: the console Service, whose nginx serves the
+SPA and proxies `/api/` to the server's gateway. Keeping the API behind the
+console keeps a single control-plane request path and a single long timeout
+for model/image uploads; the route timeout is not optional in practice.
+*/}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "go-taas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  hostnames:
+    - {{ $host | quote }}
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ $name }}
+      namespace: {{ .Release.Namespace }}
+      sectionName: https
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ include "go-taas.console.name" . }}
+          port: {{ $port }}
+          weight: 1
+      timeouts:
+        request: {{ $gw.requestTimeout | default "900s" | quote }}
+---
+{{ include "go-taas.envoyProxy" (dict "root" . "name" $name "apiVersion" $epAPIVersion "component" "control-plane" "envoyImage" $gw.envoyImage "envoyService" $gw.envoyService) }}
+{{- end }}

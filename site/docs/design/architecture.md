@@ -20,18 +20,19 @@ Five layers, one cluster: clients enter through a single north-south ingress tha
 
 | Plane | Workload | Entry point | Serves |
 | --- | --- | --- | --- |
-| Control | `taasServer` (Deployment: `grpc-gateway` front end + unified gRPC server) | the platform Gateway's route for the console hostname (e.g. `taas.example.com`) | `/api/v1/*`, `/api/v1/admin/*`, the console |
-| Data | KServe Envoy gateway (`taas-inference` Gateway → Envoy proxy Service) | the platform Gateway's route for the inference hostname (e.g. `api.example.com`) | `/v1/chat/completions`, `/v1/embeddings`, … |
+| Control | `taasServer` (Deployment: `grpc-gateway` front end + unified gRPC server), fronted by the console Service and, when `console.gateway.enabled`, the chart-owned `taas-console` Gateway → its Envoy | the `taas-console` Gateway's route for the console hostname (e.g. `taas.example.com`); or a route on the operator's platform Gateway when the chart-owned gateway is off | `/api/v1/*`, `/api/v1/admin/*`, the console |
+| Data | KServe Envoy gateway (`taas-inference` Gateway → its own EnvoyProxy → Envoy proxy Service) | the `taas-inference` Gateway's route (the server publishes `taas-data-plane` for the inference hostname, e.g. `api.example.com`) | `/v1/chat/completions`, `/v1/embeddings`, … |
 
 - **Control plane** owns the platform's own APIs — SSO login, users and organizations, API keys, model and image management, inference orchestration, pricing and bills. Its HTTP front end is generated from the Protobuf contract by `grpc-gateway` and backed by the unified gRPC server.
 - **Data plane** owns the inference APIs. **Envoy** terminates them for programmatic callers (agents, SDKs); authentication, metering and routing run in **Wasm plugins** at the gateway.
-- **Independent deployment**: either plane scales, upgrades and fails without the other — an overloaded or upgrading inference gateway cannot take platform management down, and a control-plane rollout cannot interrupt a streaming response in flight.
+- **Independent deployment**: either plane scales, upgrades and fails without the other — an overloaded or upgrading inference gateway cannot take platform management down, and a control-plane rollout cannot interrupt a streaming response in flight. The Helm chart can own both Gateways (`taas-console` and `taas-inference`), each paired with its own `EnvoyProxy`, so each plane gets a distinct Envoy process, Service and Deployment.
 
 #### 1.1.1 How the split is deployed
 
 | Rule | What it buys |
 | --- | --- |
-| One route owner | With `dataPlane.enabled` + `dataPlane.hostname`, the **server** creates the `HTTPRoute` and the cross-namespace `ReferenceGrant`. Chart and server no longer both write `spec.hostnames`, so a Helm upgrade cannot fight a console save over which hostname survives. |
+| One route owner | With `dataPlane.enabled` + `dataPlane.hostname`, the **server** creates the `HTTPRoute` and the cross-namespace `ReferenceGrant`. Chart and server no longer both write `spec.hostnames`, so a Helm upgrade cannot fight a console save over which hostname survives. The control-plane `HTTPRoute/taas-console` is chart-owned because `console.hostname` is a chart value, not a runtime setting. |
+| One EnvoyProxy per Gateway | Each chart-owned Gateway names its own `EnvoyProxy` (`taas-console`, `taas-inference`), which pins that proxy's Envoy Service and Deployment. Envoy Gateway therefore runs a separate Envoy per plane: a reload, upgrade, bad config or traffic spike on one never reaches the other. |
 | Publish before store | Saving the hostname reconciles the route **before** the value is stored; a route that cannot be published fails the update with `12909` instead of advertising an endpoint that answers 404. |
 | Self-healing | A periodic resync republishes the route: an out-of-band delete repairs itself, and a fresh install gets its configured hostname without anyone opening the console. Clearing the field is a no-op, so an empty input cannot take the data plane offline. |
 | Split addresses | Users are given the **public** URL while platform-internal calls (the console playground) prefer an **in-cluster** URL — a public hostname is not necessarily resolvable from a pod, and hairpinning would add the hop this split exists to avoid. Set `inference_gateway_internal_url` when the cluster cannot resolve the public name. |
@@ -313,6 +314,7 @@ below with its responsibility boundary and the feature points it implements
 - **Implementation**: `grpc-gateway` auto-generates the HTTP/JSON proxy and OpenAPI documents from the Protobuf contract; all business logic lives in the unified gRPC Server;
 - **Capabilities**: SSO federated login entry (authorization initiation and callback), model and image management, inference service orchestration, API Key and organization management, pricing and bill queries, and more;
 - **Carries no inference traffic**: fully separated from the inference data plane for independent releases and fault isolation;
+- **Own Envoy when chart-managed**: with `console.gateway.enabled` the chart creates `Gateway/taas-console`, `HTTPRoute/taas-console` (route timeout 900 s for uploads) and its own `EnvoyProxy`; the Envoy terminates TLS for `console.hostname` and forwards to the console Service, whose nginx serves the SPA and proxies `/api/` to `taasServer`. Without it, the console route attaches to the operator's platform Gateway;
 - **Admin/user surface separation**: the end-user console at `/` (API `/api/v1/*`) and the admin console at `/admin` (API `/api/v1/admin/*`) are separate surfaces with independent sessions and login flows (features #17 and #22); a request that carries a session from the wrong surface is rejected before any handler runs. User-facing account APIs (login, signup) stay under `/api/v1/auth/*`, while the admin web console is served under the `/admin` path prefix (`/admin/models`, `/admin/inference-services`, `/admin/api-keys`, …).
 
 ### 3.2 Data Plane (Inference) Gateway: Envoy + Wasm
@@ -584,13 +586,13 @@ topology diagram. It has four concerns:
 | --- | --- | --- |
 | **Pod network (east-west)** | Pod-to-pod and pod-to-service traffic | A standard CNI plugin provides the flat pod network and IPAM; every microservice, the Controller, the gateways, and the inference instances live on it |
 | **Service discovery** | Stable addressing for the 26 microservice modules and the Controller | ClusterIP Services per exposure unit (gRPC server, gateways, message queue, Redis, PostgreSQL) resolved through CoreDNS; modules call each other in-process, so service discovery is only needed between workloads |
-| **North-south entry** | Console and API access from outside the cluster | An Envoy Gateway terminates TLS and routes `/` (end-user console), `/admin` (admin console), `/v1/*` (inference API), and `/api/v1/*` to the Control Gateway or the Inference Gateway |
+| **North-south entry** | Console and API access from outside the cluster | Envoy Gateway terminates TLS on two independent Gateways: `taas-console` (control plane, `/` and `/admin` to the console Service, whose nginx proxies `/api/v1/*` to `taasServer`) and `taas-inference` (data plane, `/v1/*` to the model router/engine). The chart can own both; each has its own `EnvoyProxy`, address and lifecycle |
 | **Isolation & policy** | Blast-radius containment between the control plane, the data plane, and tenants | Namespace separation plus NetworkPolicies that allow only the flows in the topology diagram (consoles → gateways, gateways → gRPC server/data plane, gRPC server ↔ message queue, Controller → Kubernetes API, inference → weight storage); egress from the `provider` module to external LLM endpoints and from `webhook` to customer endpoints is explicitly allow-listed |
 | **Transport tiers** | Separate high-bandwidth inference traffic from management traffic | The control plane uses the standard Ethernet network; the inference data path (requests/responses, KV Cache transfer, multi-card communication) can be placed on an optional RDMA fabric (RoCE / InfiniBand) |
 
 - **Physical/logical separation**: inference's high-volume, low-latency traffic goes over RDMA while the control plane uses the standard network, avoiding mutual interference;
 - **On-demand enablement**: RDMA is an enhancement of the inference network; where RDMA is not deployed, inference traffic can fall back to the standard network;
-- **Failure containment**: because the Control Gateway and the Inference Gateway are separate Envoy Gateway-backed, with independent Services and Deployments, a network or upgrade fault on the inference path never blocks platform management traffic and vice versa;
+- **Failure containment**: because the Control Gateway (`taas-console`) and the Inference Gateway (`taas-inference`) are separate Envoy Gateway-backed Gateways, each with its own `EnvoyProxy` and therefore independent Envoy Services and Deployments, a network, config or upgrade fault on the inference path never blocks platform management traffic and vice versa;
 - **External egress**: only two modules need outbound internet access — `provider` (external LLM providers, connect-only probes with a five-state result) and `webhook` (customer HTTPS endpoints) — plus `model` for model-hub downloads; everything else stays inside the cluster network.
 
 ---

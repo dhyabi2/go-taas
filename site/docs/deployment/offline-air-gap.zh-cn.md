@@ -91,7 +91,7 @@ kubectl -n taas create secret docker-registry harbor-pull \
 
 ### 2.3 第三方组件镜像
 
-平台不内置 KServe、Envoy Gateway、Volcano、JuiceFS CSI、cert-manager 或可选监控栈。把这些 Chart 引用的镜像同步到私有仓库，并把 Chart 的镜像地址与标签改为镜像后的引用。把每个 digest 写入物料清单：气隙环境中，一个标签在同步后解析到不同 digest 等于一次无声的供应链变更。
+平台不内置 KServe、Envoy Gateway、Volcano、JuiceFS CSI、cert-manager 或可选监控栈。把这些 Chart 引用的镜像同步到私有仓库，并把 Chart 的镜像地址与标签改为镜像后的引用。把每个 digest 写入物料清单：气隙环境中，一个标签在同步后解析到不同 digest 等于一次无声的供应链变更。Chart 自建的 Gateway（`taas-console` 与 `taas-inference`）使用 Envoy Gateway 默认 Envoy 镜像；把 `console.gateway.envoyImage` 与 `dataPlane.gateway.envoyImage` 指向镜像后的 Envoy 镜像，代理 Pod 就不会访问公网仓库。
 
 ## 3. Helm Chart 与依赖镜像
 
@@ -278,7 +278,7 @@ helm install taas ./offline-bundle/charts/go-taas-<version>.tgz \
 kubectl -n taas get pods -o wide
 kubectl -n taas get events --sort-by=.lastTimestamp
 kubectl -n taas get pvc
-kubectl -n taas port-forward svc/taas-go-taas-server 9091:9091
+kubectl -n taas port-forward svc/taas-go-taas-console 8080:8080
 ```
 
 | 检查项 | 方法 | 预期 |

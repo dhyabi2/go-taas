@@ -684,3 +684,44 @@ route; these are its install-time parts.
 {{- define "go-taas.configOverrides.checksum" -}}
 {{- include "go-taas.configOverrides" . | sha256sum -}}
 {{- end -}}
+
+{{/*
+go-taas.envoyProxy renders the EnvoyProxy that pins one Gateway's Envoy
+Service and Deployment names.
+
+Every Gateway gets its own EnvoyProxy, and therefore its own Envoy Service and
+Deployment: `taas-console` for the control plane and `taas-inference` for the
+data plane. Pinning the names is load-bearing: the route backends and the
+runtime's deployment lookup refer to them, and the Gateway reports only an
+address, which would otherwise leave a route without a backend to name.
+
+Accepts: root, name, apiVersion, component, envoyImage, envoyService.
+*/}}
+{{- define "go-taas.envoyProxy" -}}
+{{- $root := .root -}}
+apiVersion: {{ .apiVersion }}
+kind: EnvoyProxy
+metadata:
+  name: {{ .name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "go-taas.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        name: {{ .name }}
+        {{- with .envoyService }}
+        {{- with .loadBalancerIP }}
+        loadBalancerIP: {{ . | quote }}
+        {{- end }}
+        {{- end }}
+      envoyDeployment:
+        name: {{ .name }}
+        {{- with .envoyImage }}
+        container:
+          image: {{ . | quote }}
+        {{- end }}
+{{- end -}}

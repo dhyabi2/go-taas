@@ -58,13 +58,13 @@
 
 | | 控制面 | 数据面 |
 | --- | --- | --- |
-| Gateway | 平台自带（平台命名空间里的 `envoy-gateway`） | `taas-inference`，由本 chart 创建 |
-| 服务内容 | `taas.<domain>`（控制台 + 管理 API）以及平台其它域名 | 仅推理域名 |
-| Envoy | 与平台站点共用 | 独立 Deployment、独立地址 |
+| Gateway | `taas-console`，开启 `console.gateway.enabled` 时由本 chart 创建（否则为平台自带的 `envoy-gateway`） | `taas-inference`，由本 chart 创建 |
+| 服务内容 | `taas.<domain>`（控制台 + 管理 API） | 仅推理域名 |
+| Envoy | 由 Chart 管理时独立部署、独立地址（`EnvoyProxy/taas-console`）；挂到平台 Gateway 时才与平台站点共用 | 独立 Deployment、独立地址（`EnvoyProxy/taas-inference`） |
 | HTTP 过滤器 | 无 | Wasm 插件 |
 | 故障域 | 控制台/API | 推理 |
 
-最初它们是同一个代理：推理流量从平台网关进入，再转发到 KServe 网关，因此推理流量高峰会给控制台所在的代理加压，而该代理的一次 reload 或配置错误也会同时打断推理。现在数据面有自己的 Gateway —— 同一个 `taas-inference` 类，因此继承的是面向推理的 Envoy 调优而非平台的，并且有自己的生命周期。
+最初它们是同一个代理：推理流量从平台网关进入，再转发到 KServe 网关，因此推理流量高峰会给控制台所在的代理加压，而该代理的一次 reload 或配置错误也会同时打断推理。现在数据面有自己的 Gateway —— 同一个 `taas-inference` 类，因此继承的是面向推理的 Envoy 调优而非平台的，并且有自己的生命周期。Chart 也可以同时拥有控制面 Gateway（`taas-console`）及其独立 `EnvoyProxy`，从而让两个平面完全不共用 Envoy 进程。
 
 ```mermaid
 flowchart TD
@@ -79,7 +79,7 @@ flowchart TD
     API --> AUTH["auth.VerifyAPIKey"]
     API --> MQ["metering.events"]
 
-    CON["控制台 / 管理 API"] --> PGW["平台 Gateway"]
+    CON["控制台 / 管理 API"] --> PGW["Gateway taas/taas-console（Chart 自建）<br/>或平台 Gateway"]
 ```
 
 策略挂在 `taas/data-plane` 上的原因：

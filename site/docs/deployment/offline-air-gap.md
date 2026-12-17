@@ -91,7 +91,7 @@ Warmup is an asynchronous controller task with per-node results. Use it for ever
 
 ### 2.3 Third-party component images
 
-The platform does not vendor KServe, Envoy Gateway, Volcano, JuiceFS CSI, cert-manager or the optional monitoring stack. Mirror the images those charts reference into the private registry and override the charts' image values (repository and tag) to the mirrored references. Record every digest in the bundle manifest: a tag that resolves to a different digest after the air gap is a silent supply-chain change.
+The platform does not vendor KServe, Envoy Gateway, Volcano, JuiceFS CSI, cert-manager or the optional monitoring stack. Mirror the images those charts reference into the private registry and override the charts' image values (repository and tag) to the mirrored references. Record every digest in the bundle manifest: a tag that resolves to a different digest after the air gap is a silent supply-chain change. The chart-owned Gateways (`taas-console` and `taas-inference`) run Envoy from Envoy Gateway's default image; point `console.gateway.envoyImage` and `dataPlane.gateway.envoyImage` at the mirrored Envoy image so their pods never need the public registry.
 
 ## 3. Helm charts and dependency mirrors
 
@@ -278,7 +278,7 @@ Verification, in order:
 kubectl -n taas get pods -o wide
 kubectl -n taas get events --sort-by=.lastTimestamp
 kubectl -n taas get pvc
-kubectl -n taas port-forward svc/taas-go-taas-server 9091:9091
+kubectl -n taas port-forward svc/taas-go-taas-console 8080:8080
 ```
 
 | Check | How | Expected |
