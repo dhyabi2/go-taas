@@ -12,9 +12,9 @@
 
 ## 1. 架构总览与拓扑设计
 
-![go-taas 平台架构：接入层、南北向入口、控制面、数据面、中间件与存储、平台依赖](../../../assets/architecture/architecture-zh.png)
+![go-taas 平台架构：控制面 Envoy 将 / 与 /admin 路由到 taas-console、/api/v1/* 路由到 taas-server；数据面 Envoy 前置 Wasm 插件、可选 model-router 与 vLLM/SGLang 引擎；PostgreSQL、RabbitMQ、Redis、多副本 controller 与 Kubernetes 资源](../../../assets/architecture/architecture-zh.png)
 
-五层、一个集群：客户端经同一个南北向入口按域名分流；控制面与推理数据面是两套独立工作负载、各自独立的故障域；二者共享下面的中间件与 Kubernetes 集群。
+两个平面、一个集群：控制台 / SDK / CLI / Skill 的流量经**控制面 Envoy**（`taas-console` Gateway，`https://taas.example.com`）进入，把 `/` 与 `/admin` 交给 `taas-console`，把 `/api/v1/*` 直达 `taas-server`；智能体与 SDK 经**数据面 Envoy**（`taas-inference` Gateway，`https://llm.example.com`）进入，前置 Wasm 插件、可选 `model-router` 与 vLLM / SGLang 引擎。`taas-server` 以单个 Deployment 承载 20+ 微服务，后端使用 PostgreSQL、RabbitMQ 与 Redis；多副本 `taas-controller`（Lease 选主）负责调谐 Kubernetes 资源（`LLMInferenceService`、`InferencePool`、Job）。每个 Envoy 都配有独立的 `EnvoyProxy`，两个平面不共用 Envoy 进程。
 
 ### 1.1 控制面与数据面分离
 
@@ -44,7 +44,7 @@
 
 | 机制 | 决策 |
 | --- | --- |
-| 单一 gRPC 进程 | **26 个模块**同处一个 Deployment，进程内互相调用——没有每模块进程，也没有每模块的网络跳。 |
+| 单一 gRPC 进程 | **20+ 微服务（26 个模块）**同处一个 Deployment，进程内互相调用——没有每模块进程，也没有每模块的网络跳。 |
 | 队列解耦 | Server 只负责对外接口、写期望状态与投递消息；**Controller** 从 RabbitMQ 消费并驱动 Kubernetes，二者独立扩缩容与重启。 |
 | REST 自动生成 | 控制面 HTTP/JSON 接口与 OpenAPI 文档由 `grpc-gateway` 从 Protobuf 契约生成。 |
 | 不经过业务进程 | Envoy 把推理请求直接代理到服务负载；鉴权与计量在 Wasm 内完成，业务进程不会成为转发瓶颈，流式响应也不会二次拷贝。 |
@@ -68,13 +68,22 @@
 
 ```mermaid
 flowchart TD
-    subgraph edge["入口"]
+    subgraph access["访问入口"]
         direction LR
-        CGW["控制面 Gateway（HTTP）<br/>grpc-gateway · /api/v1/* · /api/v1/admin/*"]
-        DGW["推理 Gateway<br/>Envoy + Wasm（鉴权 · 计量 · 路由）"]
+        CLIENTS["控制台 / SDK / CLI / Skill<br/>控制面功能"]
+        AGENTS["智能体 / SDK / Chatbot<br/>OpenAI 兼容 · SSE · 多模态"]
     end
 
-    subgraph mods["微服务 —— 单个 Deployment（26 个模块）"]
+    subgraph edge["接入层 —— 每个平面一个 Envoy"]
+        direction LR
+        CENV["Envoy · 控制面<br/>TLS 终止 · / + /admin → console，/api/v1/* → server"]
+        CONS["taas-console<br/>静态页面"]
+        DENV["Envoy · 数据面<br/>推理主机名 · /v1/chat · SSE"]
+        WASM["Wasm 插件<br/>鉴权 · 限流 · 计量 · 路由"]
+        MR["model-router<br/>可选第二跳"]
+    end
+
+    subgraph mods["taas-server —— 单个 Deployment（20+ 微服务 / 26 个模块）"]
         direction TB
         subgraph m_acc["接入与租户"]
             direction LR
@@ -117,10 +126,14 @@ flowchart TD
         end
     end
 
-    CGW --> mods
-    DGW --> RT["推理服务"]
-    DGW -.->|gRPC 校验 API Key| AUTH
-    DGW -.->|计量事件| MQ["消息队列（RabbitMQ）"]
+    CLIENTS -->|"https://taas.example.com"| CENV
+    AGENTS -->|"https://llm.example.com"| DENV
+    CENV -->|"/ + /admin"| CONS
+    CENV -->|"/api/v1/*"| mods
+    DENV --> WASM --> MR
+    MR --> ENG["vLLM / SGLang 引擎"]
+    WASM -.->|gRPC 校验 API Key| AUTH
+    WASM -.->|计量事件| MQ["RabbitMQ<br/>期望状态 · 任务"]
 
     AUTH --> PG[(PostgreSQL)]
     AUTH --> RD[(Redis)]
@@ -157,24 +170,27 @@ flowchart TD
     EVALUATION --> MQ
     DOCS --> PG
 
-    MQ --> CTRL["Controller<br/>K8s 资源调谐"]
+    MQ --> CTRL["Controller<br/>多副本 · Lease 选主"]
     MQ --> ACCELERATOR
     MQ --> CLUSTER
-    CTRL --> K8S["Kubernetes API<br/>推理负载 · 镜像预热 · 资源采样"]
+    CTRL --> K8S["Kubernetes 资源<br/>LLMInferenceService · InferencePool · Job"]
     CTRL --> RESOURCEMETRICS
-    RT -.-> JFS
+    K8S --> ENG
+    classDef access fill:#F4FBFC,stroke:#0F7C84,stroke-width:1.5px,color:#0B383D
     classDef edge fill:#007F86,stroke:#00565C,stroke-width:2px,color:#FFFFFF
     classDef svc fill:#CFE9EA,stroke:#4E9CA0,stroke-width:1.5px,color:#0B383D
     classDef core fill:#0B4F55,stroke:#083B40,stroke-width:2px,color:#FFFFFF
     classDef store fill:#E7ECEE,stroke:#9AACB1,stroke-width:1.5px,color:#23343A
     classDef ext fill:#FBE7CF,stroke:#D08A3C,stroke-width:2px,color:#6B3B08
     classDef gpu fill:#FADDD1,stroke:#D2704E,stroke-width:2px,color:#71260E
-    class CGW,DGW edge
-    class MQ,CTRL core
+    class CLIENTS,AGENTS access
+    class CENV,DENV edge
+    class CONS,WASM,MR svc
+    class MQ,CTRL,K8S,ENG core
     class AUTH,TENANCY,ACCOUNT,MODEL,IMAGE,INFER,RUNTIME,ROUTING,PROVIDER,ACCELERATOR,CLUSTER,BATCH,METERING,BILLING,OPTIMIZATION,OBSERVABILITY,TRACING,RESOURCEMETRICS,AUDIT,WEBHOOK,NOTIFICATION,PROMPT,EVALUATION,DOCS svc
     class PG,RD,JFS,REG,FSTORE store
     class IDP,EXT,HOOK ext
-    class K8S,RT gpu
+    style access fill:#F7FCFD,stroke:#BBD6D8,stroke-width:1.5px,color:#2A6A6F
     style edge fill:#EFF7F7,stroke:#9CC7C9,stroke-width:1.5px,color:#2A6A6F
     style mods fill:#F5F9F9,stroke:#B4C7CA,stroke-width:1.5px,color:#2F5B60
     style m_acc fill:#EAF4F5,stroke:#A9CDCF,stroke-width:1px,color:#2A6A6F
@@ -184,9 +200,10 @@ flowchart TD
     style m_prompt fill:#EAF4F5,stroke:#A9CDCF,stroke-width:1px,color:#2A6A6F
 ```
 
+
 ### 微服务清单
 
-单个 Deployment 承载 26 个微服务模块，逐项列明职责边界与对应特性点（backlog 编号）：
+单个 Deployment 承载 20+ 微服务（26 个模块），逐项列明职责边界与对应特性点（backlog 编号）：
 
 | # | 模块 | 核心职责 | 特性点 |
 | --- | --- | --- | --- |

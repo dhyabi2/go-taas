@@ -307,29 +307,29 @@
           <figure class="arch-figure" data-reveal>
             <img data-i18n-src="arch.img" data-i18n-alt="arch.imgAlt"
                  src="assets/architecture/architecture-en.png"
-                 alt="go-taas platform architecture: access, ingress, control plane, data plane, middleware and platform dependencies"
-                 width="1240" height="1004" loading="lazy" decoding="async" />
+                 alt="go-taas platform architecture: the control-plane Envoy routes / and /admin to taas-console and /api/v1/* to taas-server; the data-plane Envoy fronts a Wasm plugin, optional model-router and vLLM/SGLang engines; PostgreSQL, RabbitMQ, Redis, a multi-replica controller and Kubernetes resources"
+                 width="1562" height="732" loading="lazy" decoding="async" />
           </figure>
           <div class="arch-cards" data-reveal>
             <article class="arch-card">
               <span class="arch-kicker">01</span>
               <h3 data-i18n="arch.c1.t">Two gateways</h3>
-              <p data-i18n="arch.c1.d">Control API and inference API are separate workloads, so each scales, upgrades and fails on its own.</p>
+              <p data-i18n="arch.c1.d">The control-plane Envoy serves https://taas.example.com: / and /admin go to taas-console, /api/v1/* goes straight to taas-server. The data-plane Envoy serves the inference host; each has its own EnvoyProxy.</p>
             </article>
             <article class="arch-card">
               <span class="arch-kicker">02</span>
               <h3 data-i18n="arch.c2.t">One gRPC process</h3>
-              <p data-i18n="arch.c2.d">All 26 modules run in a single Deployment and call each other in-process — no per-module hop.</p>
+              <p data-i18n="arch.c2.d">All 20+ microservices (26 modules) run in a single Deployment and call each other in-process — no per-module hop.</p>
             </article>
             <article class="arch-card">
               <span class="arch-kicker">03</span>
               <h3 data-i18n="arch.c3.t">Queue-decoupled</h3>
-              <p data-i18n="arch.c3.d">Desired state reaches the Controller through RabbitMQ, so API serving never waits on Kubernetes.</p>
+              <p data-i18n="arch.c3.d">Desired state reaches the multi-replica Controller (Lease leader election) through RabbitMQ; it reconciles Kubernetes resources, warmup and cleanup while API serving never waits on Kubernetes.</p>
             </article>
             <article class="arch-card">
               <span class="arch-kicker">04</span>
               <h3 data-i18n="arch.c4.t">Wasm at the edge</h3>
-              <p data-i18n="arch.c4.d">Key verification, rate limits, metering and tracing run in the data plane, not in business processes.</p>
+              <p data-i18n="arch.c4.d">Key verification, rate limits, metering and routing run in the data-plane Wasm plugin, not in business processes.</p>
             </article>
             <article class="arch-card">
               <span class="arch-kicker">05</span>

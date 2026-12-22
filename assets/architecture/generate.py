@@ -1,293 +1,340 @@
 # -*- coding: utf-8 -*-
-"""Professional layered architecture diagram (flat-icon style) -> SVG -> PNG."""
-import sys
+"""go-taas platform architecture diagram (bilingual) -> SVG -> PNG.
+
+The diagram matches the current deployment shape:
+
+  * two audiences enter through two separate Envoy gateways: console / SDK /
+    CLI / Skill on the control plane (TLS termination, `/` + `/admin` to
+    taas-console, `/api/v1/*` straight to taas-server), and agents / SDK /
+    chatbots on the data plane (inference hostname, `/v1/chat`, SSE);
+  * the control plane runs taas-console, taas-server (20+ microservices in one
+    Deployment), PostgreSQL, Redis, RabbitMQ, a multi-replica taas-controller
+    (Lease leader election) and Kubernetes resources (LLMInferenceService,
+    InferencePool, Job);
+  * the data plane runs Envoy -> Wasm plugin (auth, rate limits, metering,
+    routing) -> optional model-router -> vLLM / SGLang engines.
+
+Run from the repository root (requires cairosvg):
+
+    python3 assets/architecture/generate.py
+
+It writes architecture-{en,zh}.{svg,png} next to this file. The site serves
+its own copies under site/assets/architecture/; copy the PNGs after a change.
+"""
+import math
+import os
 from xml.sax.saxutils import escape
 
-W, H = 1240, 1004
+W, H = 1562, 732
 FONT = ("font-family=\"'Helvetica Neue', Helvetica, Arial, 'PingFang SC', "
         "'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif\"")
 
-C_BG, C_INK, C_MUTED = "#ffffff", "#111827", "#6b7280"
-C_BLUE, C_GREEN, C_PURPLE = "#2563eb", "#059669", "#9333ea"
-
-SECT = {
- "acc":  dict(fill="#fbfcfe", stroke="#dde5ef", head="#475569"),
- "ctrl": dict(fill="#f7f8ff", stroke="#c7d2fe", head="#4338ca"),
- "data": dict(fill="#f4fdf8", stroke="#a7f3d0", head="#047857"),
- "mw":   dict(fill="#fffdf4", stroke="#fde68a", head="#92400e"),
- "dep":  dict(fill="#f8fafc", stroke="#cbd5e1", head="#334155"),
-}
-NODE = {
- "cl":   dict(fill="#ffffff", stroke="#cbd5e1", ink=C_INK),
- "ing":  dict(fill="#0f766e", stroke="#0f766e", ink="#ffffff"),
- "cp":   dict(fill="#eef2ff", stroke="#a5b4fc", ink="#312e81"),
- "core": dict(fill="#e0e7ff", stroke="#818cf8", ink="#312e81"),
- "dp":   dict(fill="#ecfdf5", stroke="#6ee7b7", ink="#064e3b"),
- "deep": dict(fill="#d1fae5", stroke="#34d399", ink="#064e3b"),
- "mw":   dict(fill="#fffbeb", stroke="#fcd34d", ink="#78350f"),
- "dep":  dict(fill="#f1f5f9", stroke="#cbd5e1", ink="#334155"),
-}
+C_INK = "#0e1c22"
+C_MUTED = "#5f7177"
+C_TEAL = "#0f7c84"
+C_TEAL_DARK = "#0a7078"
+C_WHITE = "#ffffff"
+C_TEAL_FILL = "#edf8f9"
+C_BORDER = "#d6e0e2"
+C_FRAME_STROKE = "#cbd7d9"
+C_FRAME_FILL = "#f7fcfd"
+C_ARROW = "#6f8085"
 
 T = {
- "en": dict(
-  title="go-taas Platform Architecture",
-  subtitle="Control plane and inference data plane in one Kubernetes cluster",
-  acc="01 · ACCESS", ctrl="02 · CONTROL PLANE", data="03 · DATA PLANE",
-  mw="04 · MIDDLEWARE & STORAGE", dep="05 · PLATFORM DEPENDENCIES · HELM CHART",
-  ingress="North–South Ingress\nEnvoy Gateway · TLS termination · split by hostname",
-  n_console="Web Console\noperator + tenant consoles · OIDC SSO",
-  n_agent="Agents & SDKs\nOpenAI-compatible · Python / Go / Node · SSE",
-  n_rest="REST · CLI · GitOps\nOpenAPI 3.1 · taas CLI · Agent Skill",
-  s_console=("Console", "nginx · Vite bundle · BFF (no direct DB access)"),
-  s_cgw=("Control Gateway  (grpc-gateway)", "HTTP  /api/v1 · /api/v1/admin  →  gRPC"),
-  s_srv=("TaaS Server — one Deployment · one gRPC process", "26 in-process modules, grouped by domain:"),
-  s_ctrl=("TaaS Controller", "K8s operator · reconcile · inventory · health · warmup"),
-  s_igw=("Inference Gateway — Envoy", "Wasm plugin: auth · rate limit · metering · tracing"),
-  s_mr=("Model Router", "/v1/… → the model's workload Service"),
-  s_ks=("KServe serving stack", "LLMInferenceService · InferencePool\nprefill/decode · KV-cache routing"),
-  s_eng=("Inference engines", "vLLM · SGLang · TensorRT-LLM / MindIE · in-house"),
-  groups=["Identity & Access — auth · tenancy · account",
-          "Catalog & Serving — model · image · infer · runtime · routing · provider",
-          "Commerce — metering · billing",
-          "Platform Ops — accelerator · cluster · resourcemetrics · observability",
-          "                    tracing · fault · vgpu · optimization",
-          "Integrations & Content — audit · webhook · notification · batch",
-          "                    prompt · evaluation · docs"],
-  pg=("PostgreSQL", "source of truth"), rd=("Redis", "cache · rate limit · locks"),
-  mq=("RabbitMQ", "jobs · metering · settlement"),
-  st=("Object storage", "JuiceFS / MinIO · model weights"),
-  hr=("Harbor", "engine image registry"),
-  d1=("HAMi", "GPU slicing"), d2=("Volcano", "gang scheduling"),
-  d3=("GPU / NPU Operator", "drivers · device plugin"),
-  d4=("Observability", "Prometheus · OTel · Loki"),
-  e_access="HTTPS · SSE · API Key · OIDC", e_ctrl="console / control host", e_data="inference host",
-  e_wasm=("auth verify · usage", "(gRPC / internal API)"),
-  e_recon=("reconcile → serving", "(K8s objects)"),
-  e_state="state · ledger · jobs", e_weights="read weights",
-  lg_flow="control flow", lg_data="data plane", lg_async="async / callback",
- ),
- "zh": dict(
-  title="go-taas 平台架构",
-  subtitle="控制面与推理数据面共处一个 Kubernetes 集群",
-  acc="01 · 接入层", ctrl="02 · 控制面", data="03 · 数据面",
-  mw="04 · 中间件与存储", dep="05 · 平台依赖 · HELM CHART",
-  ingress="南北向入口\nEnvoy Gateway · TLS 终结 · 按域名分流",
-  n_console="Web 控制台\n运维控制台 + 租户控制台 · OIDC SSO",
-  n_agent="智能体 & SDK\nOpenAI 兼容 · Python / Go / Node · SSE",
-  n_rest="REST · CLI · GitOps\nOpenAPI 3.1 · taas CLI · Agent Skill",
-  s_console=("控制台", "nginx · Vite bundle · BFF（不直连数据库）"),
-  s_cgw=("控制网关（grpc-gateway）", "HTTP  /api/v1 · /api/v1/admin  →  gRPC"),
-  s_srv=("TaaS Server — 单 Deployment · 统一 gRPC 进程", "26 个进程内模块，按域分组："),
-  s_ctrl=("TaaS Controller", "K8s Operator · 调和 · 清点 · 健康 · 预热"),
-  s_igw=("推理网关 — Envoy", "Wasm 插件：鉴权 · 限流 · 计量 · 追踪"),
-  s_mr=("Model Router", "/v1/… → 模型工作负载 Service"),
-  s_ks=("KServe 服务栈", "LLMInferenceService · InferencePool\nprefill/decode · KV Cache 路由"),
-  s_eng=("推理引擎", "vLLM · SGLang · TensorRT-LLM / MindIE · 自研"),
-  groups=["身份与租户 — auth · tenancy · account",
-          "目录与推理 — model · image · infer · runtime · routing · provider",
-          "商业化 — metering · billing",
-          "平台运维 — accelerator · cluster · resourcemetrics · observability",
-          "                    tracing · fault · vgpu · optimization",
-          "集成与内容 — audit · webhook · notification · batch",
-          "                    prompt · evaluation · docs"],
-  pg=("PostgreSQL", "业务真源"), rd=("Redis", "缓存 · 限流 · 锁"),
-  mq=("RabbitMQ", "任务 · 计量 · 结算"),
-  st=("对象存储", "JuiceFS / MinIO · 模型权重"),
-  hr=("Harbor", "推理引擎镜像仓库"),
-  d1=("HAMi", "GPU 切分"), d2=("Volcano", "Gang Scheduling"),
-  d3=("GPU / NPU Operator", "驱动 · 设备插件"),
-  d4=("可观测栈", "Prometheus · OTel · Loki"),
-  e_access="HTTPS · SSE · API Key · OIDC", e_ctrl="控制台 / 控制域名", e_data="推理域名",
-  e_wasm=("校验 Key · 上报用量", "（gRPC / 内部 API）"),
-  e_recon=("调和 → 服务对象", "（K8s 对象）"),
-  e_state="状态 · 账本 · 任务", e_weights="读取权重",
-  lg_flow="控制流", lg_data="数据面", lg_async="异步 / 回调",
- ),
+    "zh": dict(
+        top_left=("控制台/SDK/CLI/Skill", "OpenAPI兼容 · 推理服务 · 计量计费 · 配额管理等控制面功能"),
+        top_right=("智能体/SDK/Chatbot", "OpenAI 兼容 · 流式 SSE · 多模态"),
+        url_left="https://taas.example.com",
+        url_right="https://llm.example.com",
+        plane_control=("控制面", "配置 · 计量 · 编排"),
+        plane_data=("数据面", "推理流量"),
+        envoy_control=("Envoy · 控制面", "TLS 终止 · 分别路由到 console 与 server"),
+        console=("taas-console", ["静态页面", "管理 / 用户控制台"]),
+        server=("taas-server · 20+微服务", "gRPC 9090 · REST 9091 · metrics 9092", "多副本"),
+        branch_console="/ · /admin",
+        branch_server="/api/v1/*",
+        db="DB", postgres="PostgreSQL",
+        redis=("Redis", "缓存 · 限流"),
+        mq=("MQ · RabbitMQ", "期望状态 · 任务"),
+        ctrl_title="taas-controller",
+        ctrl_sub="消费 MQ · 调谐 K8s 对象 · 预热与清理",
+        ctrl_replica="多副本 · Lease 选主",
+        ctrl_badges=("主", "备", "备"),
+        reconcile="调谐",
+        k8s_title="Kubernetes 资源",
+        k8s_sub="CRD: LLMInferenceService · InferencePool · Job (权重下载 / 预热)",
+        envoy_data=("Envoy · 数据面", "推理主机名 · /v1/chat · SSE"),
+        wasm=("Wasm 插件", "鉴权 · 限流 · 计量 · 路由"),
+        router=("model-router（可选第二跳）", "按模型选端点 · 转发外部模型"),
+        infer_req="推理请求",
+        engines=("vLLM", "SGLang"),
+        sizes=dict(top_title=19.5, top_sub=12.6, plane=16, plane_sub=12.5, envoy_title=17.5,
+                   envoy_sub=12.2, card_title=16.6, card_sub=12.2, small=12.0,
+                   url=13.0, k8s_title=15.5, engine=15.4),
+        geom=dict(
+            plane_ctrl_sub_x=118, plane_data_sub_x=1088,
+            console_title_y=293, console_sub1_y=316, console_sub2_y=335,
+            server_title_y=297, server_sub_y=325,
+            replicas_label_y=286, replicas_sq_y=293,
+            ctrl_replica_x=661,
+            badge_widths=(40, 44, 44), badge_x0=753, badge_gap=8,
+            k8s_sub_size=12.3,
+        ),
+    ),
+    "en": dict(
+        top_left=("Console / SDK / CLI / Skill", "OpenAPI-compatible · inference services · metering & billing · quotas · control-plane features"),
+        top_right=("Agents / SDK / Chatbot", "OpenAI-compatible · streaming SSE · multimodal"),
+        url_left="https://taas.example.com",
+        url_right="https://llm.example.com",
+        plane_control=("Control plane", "config · metering · orchestration"),
+        plane_data=("Data plane", "inference traffic"),
+        envoy_control=("Envoy · control plane", "TLS termination · routes to console and server"),
+        console=("taas-console", ["static pages", "admin / user console"]),
+        server=("taas-server · 20+ microservices", "gRPC 9090 · REST 9091 · metrics 9092", "Replicas"),
+        branch_console="/ · /admin",
+        branch_server="/api/v1/*",
+        db="DB", postgres="PostgreSQL",
+        redis=("Redis", "cache · rate limits"),
+        mq=("MQ · RabbitMQ", "desired state · jobs"),
+        ctrl_title="taas-controller",
+        ctrl_sub="consume MQ · reconcile K8s objects · warmup & cleanup",
+        ctrl_replica="Multi-replica · Lease",
+        ctrl_badges=("Leader", "Standby", "Standby"),
+        reconcile="reconcile",
+        k8s_title="Kubernetes resources",
+        k8s_sub="CRD: LLMInferenceService · InferencePool · Job (weight download / warmup)",
+        envoy_data=("Envoy · data plane", "inference hostname · /v1/chat · SSE"),
+        wasm=("Wasm plugin", "auth · rate limit · metering · routing"),
+        router=("model-router (optional second hop)", "pick endpoint by model · forward external models"),
+        infer_req="inference request",
+        engines=("vLLM", "SGLang"),
+        sizes=dict(top_title=19.5, top_sub=12.3, plane=15.5, plane_sub=12.2, envoy_title=17.2,
+                   envoy_sub=12.0, card_title=16.2, card_sub=11.8, small=11.8,
+                   url=13.0, k8s_title=15.3, engine=15.4),
+        geom=dict(
+            plane_ctrl_sub_x=162, plane_data_sub_x=1122,
+            console_title_y=293, console_sub1_y=316, console_sub2_y=335,
+            server_title_y=297, server_sub_y=325,
+            replicas_label_y=286, replicas_sq_y=293,
+            ctrl_replica_x=660,
+            badge_widths=(54, 60, 60), badge_x0=748, badge_gap=6,
+            k8s_sub_size=12.0,
+        ),
+    ),
 }
 
-def rect(x, y, w, h, fill, stroke, rx=8, sw=1.4, dash=None):
+
+def esc(s):
+    return escape(str(s))
+
+
+def text(x, y, s, size=13, fill=C_INK, weight="400", anchor="middle"):
+    return (f'<text x="{x}" y="{y}" {FONT} font-size="{size}" fill="{fill}" '
+            f'font-weight="{weight}" text-anchor="{anchor}">{esc(s)}</text>')
+
+
+def rect(x, y, w, h, fill, stroke="none", rx=12, sw=1.4, dash=None, shadow=False, opacity=None):
     a = (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" ry="{rx}" '
          f'fill="{fill}" stroke="{stroke}" stroke-width="{sw}"')
-    if dash: a += f' stroke-dasharray="{dash}"'
+    if dash:
+        a += f' stroke-dasharray="{dash}"'
+    if shadow:
+        a += ' filter="url(#soft-shadow)"'
+    if opacity is not None:
+        a += f' opacity="{opacity}"'
     return a + '/>'
 
-def text(x, y, s, size=14, fill=C_INK, weight="400", anchor="middle"):
-    return (f'<text x="{x}" y="{y}" {FONT} font-size="{size}" fill="{fill}" '
-            f'font-weight="{weight}" text-anchor="{anchor}">{escape(s)}</text>')
 
-def node(x, y, w, h, title, sub="", kind="cl", rx=8, tsize=13.5, ssize=11.5):
-    p = NODE[kind]
-    out = [rect(x, y, w, h, p["fill"], p["stroke"], rx=rx, sw=1.5)]
-    if sub:
-        lines = sub.split("\n")
-        tblock = tsize + 4 + len(lines) * (ssize + 2)
-        ty = y + (h - tblock) / 2 + tsize
-        out.append(text(x + w / 2, ty, title, size=tsize, fill=p["ink"], weight="600"))
-        yy = ty + ssize + 4
-        for ln in lines:
-            out.append(text(x + w / 2, yy, ln, size=ssize, fill=p["ink"]))
-            yy += ssize + 2
+def box(x, y, w, h, title, sub="", fill=C_WHITE, stroke=C_BORDER, title_fill=C_INK,
+        sub_fill=C_MUTED, tsize=16.5, ssize=12.2, rx=12, sw=1.4, dash=None,
+        align="middle", pad=26, shadow=False, title_y=None, sub_y=None, subs=None):
+    out = [rect(x, y, w, h, fill, stroke, rx=rx, sw=sw, dash=dash, shadow=shadow)]
+    if align == "start":
+        tx = x + pad
+        anchor = "start"
     else:
-        out.append(text(x + w / 2, y + h / 2 + tsize * 0.36, title, size=tsize,
-                        fill=p["ink"], weight="600"))
+        tx = x + w / 2
+        anchor = "middle"
+    if subs:
+        ty = title_y if title_y is not None else y + h * 0.38
+        out.append(text(tx, ty, title, size=tsize, fill=title_fill, weight="700", anchor=anchor))
+        sy = sub_y if sub_y is not None else ty + ssize + 10
+        for line in subs:
+            out.append(text(tx, sy, line, size=ssize, fill=sub_fill, anchor=anchor))
+            sy += ssize + 6
+        return "\n".join(out)
+    if sub:
+        ty = title_y if title_y is not None else y + h * 0.42
+        sy = sub_y if sub_y is not None else ty + ssize + 11
+        out.append(text(tx, ty, title, size=tsize, fill=title_fill, weight="700", anchor=anchor))
+        out.append(text(tx, sy, sub, size=ssize, fill=sub_fill, anchor=anchor))
+    else:
+        out.append(text(tx, y + h / 2 + tsize * 0.35, title, size=tsize, fill=title_fill, weight="700", anchor=anchor))
     return "\n".join(out)
 
-def section(x, y, w, h, label, kind):
-    p = SECT[kind]
-    return "\n".join([rect(x, y, w, h, p["fill"], p["stroke"], rx=12, sw=1.3, dash="6 4"),
-                      text(x + 18, y + 22, label, size=11.5, fill=p["head"], weight="700", anchor="start")])
 
-def arrow(pts, color=C_BLUE, dash=None, marker="arrow"):
-    d = f"M {pts[0][0]},{pts[0][1]}" + "".join(f" L {x},{y}" for x, y in pts[1:])
-    a = (f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.7" '
-         f'marker-end="url(#{marker})" stroke-linejoin="round" stroke-linecap="round"')
-    if dash: a += f' stroke-dasharray="{dash}"'
-    return a + '/>'
+def arrow(x1, y1, x2, y2, color=C_ARROW, sw=1.8, both=False, dash=None):
+    a = (f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" '
+         f'stroke-width="{sw}" stroke-linecap="round"')
+    if dash:
+        a += f' stroke-dasharray="{dash}"'
+    if both:
+        a += ' marker-start="url(#arrowStart)"'
+    a += ' marker-end="url(#arrow)"/>'
+    return a
 
-def tw(s, size):
-    w = 0.0
-    for ch in s:
-        w += size * (1.0 if ord(ch) > 0x2E80 else 0.55)
-    return w
-
-
-def label(x, y, s, size=10.5, anchor="middle", fill=C_MUTED):
-    bw = tw(s, size) + 12
-    left = x - bw / 2 if anchor == "middle" else x - 4
-    return "\n".join([
-        f'<rect x="{left:.1f}" y="{y - size - 1.5}" width="{bw:.1f}" height="{size + 6}" '
-        f'fill="{C_BG}" opacity="0.93" rx="3"/>',
-        text(x, y, s, size=size, fill=fill, anchor=anchor)])
 
 def build(lang):
-    t = T[lang]; L = []
+    t = T[lang]
+    z = t["geom"]
+    s = t["sizes"]
+    L = []
     L.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '
-             f'height="{H}" role="img" aria-label="{escape(t["title"])}">')
-    L.append('<defs>')
-    for mid, col in (("arrow", C_BLUE), ("arrowG", C_GREEN), ("arrowP", C_PURPLE)):
-        L.append(f'  <marker id="{mid}" markerWidth="10" markerHeight="7" refX="9" refY="3.5" '
-                 f'orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="{col}"/></marker>')
-    L.append('</defs>')
-    L.append(f'<rect width="{W}" height="{H}" fill="{C_BG}"/>')
+             f'height="{H}" role="img" aria-label="{esc(t["top_left"][0])} — {esc(t["plane_control"][0])} / {esc(t["plane_data"][0])}">')
+    L.append('''<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#f6fbfb"/>
+    <stop offset="45%" stop-color="#f9fcfd"/>
+    <stop offset="100%" stop-color="#f5fbfb"/>
+  </linearGradient>
+  <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#bfe9e9" stop-opacity="0.50"/>
+    <stop offset="100%" stop-color="#bfe9e9" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glow-blue" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#d4e4fb" stop-opacity="0.50"/>
+    <stop offset="100%" stop-color="#d4e4fb" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+    <path d="M 42 0 L 0 0 0 42" fill="none" stroke="#e6f0f1" stroke-width="1"/>
+  </pattern>
+  <filter id="soft-shadow" x="-8%" y="-25%" width="116%" height="170%">
+    <feDropShadow dx="0" dy="2" stdDeviation="3.2" flood-color="#0d3b3f" flood-opacity="0.075"/>
+  </filter>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="8.2" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0 0 L 9 4.5 L 0 9 Z" fill="#6f8085"/>
+  </marker>
+  <marker id="arrowStart" markerWidth="9" markerHeight="9" refX="0.8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 9 0 L 0 4.5 L 9 9 Z" fill="#6f8085"/>
+  </marker>
+</defs>''')
+    L.append(f'<rect width="{W}" height="{H}" fill="url(#bg)"/>')
+    L.append(f'<rect width="{W}" height="{H}" fill="url(#grid)" opacity="0.7"/>')
+    L.append(f'<ellipse cx="70" cy="20" rx="500" ry="230" fill="url(#glow-teal)"/>')
+    L.append(f'<ellipse cx="1520" cy="10" rx="330" ry="190" fill="url(#glow-blue)"/>')
+    L.append(f'<ellipse cx="90" cy="690" rx="430" ry="180" fill="url(#glow-teal)" opacity="0.65"/>')
 
-    # title
-    L.append(text(W / 2, 46, t["title"], size=27, fill=C_INK, weight="700"))
-    L.append(text(W / 2, 72, t["subtitle"], size=13, fill=C_MUTED))
-    L.append(f'<line x1="40" y1="90" x2="{W-40}" y2="90" stroke="#e5e7eb" stroke-width="1"/>')
+    # ---- entry boxes -----------------------------------------------------
+    L.append(rect(80, 23, 676, 66, C_WHITE, "#e3ebec", rx=16, sw=1.3, shadow=True))
+    L.append(rect(805, 23, 675, 66, C_WHITE, "#e3ebec", rx=16, sw=1.3, shadow=True))
+    L.append(text(418, 54, t["top_left"][0], size=s["top_title"], fill=C_INK, weight="700"))
+    L.append(text(418, 77, t["top_left"][1], size=s["top_sub"], fill=C_MUTED))
+    L.append(text(1142, 54, t["top_right"][0], size=s["top_title"], fill=C_INK, weight="700"))
+    L.append(text(1142, 77, t["top_right"][1], size=s["top_sub"], fill=C_MUTED))
+    L.append(f'<line x1="40" y1="118" x2="1522" y2="118" stroke="#dde6e7" stroke-width="1"/>')
 
-    # ---- 01 ACCESS ----
-    L.append(section(40, 104, W - 80, 110, t["acc"], "acc"))
-    aw, ah, gap = 340, 56, 30
-    total = 3 * aw + 2 * gap
-    ax0 = (W - total) / 2
-    for i, n in enumerate(("n_console", "n_agent", "n_rest")):
-        ti, si = t[n].split("\n", 1)
-        L.append(node(ax0 + i * (aw + gap), 138, aw, ah, ti, si, kind="cl"))
+    # ---- plane labels & frames -------------------------------------------
+    L.append(text(42, 154, t["plane_control"][0], size=s["plane"], fill=C_TEAL, weight="700", anchor="start"))
+    L.append(text(z["plane_ctrl_sub_x"], 154, t["plane_control"][1], size=s["plane_sub"], fill=C_MUTED, anchor="start"))
+    L.append(text(1010, 154, t["plane_data"][0], size=s["plane"], fill=C_TEAL, weight="700", anchor="start"))
+    L.append(text(z["plane_data_sub_x"], 154, t["plane_data"][1], size=s["plane_sub"], fill=C_MUTED, anchor="start"))
 
-    # ---- ingress ----
-    ing_w, ing_h, ing_y = 480, 62, 238
-    ing_x = (W - ing_w) / 2
-    L.append(node(ing_x, ing_y, ing_w, ing_h, *t["ingress"].split("\n", 1), kind="ing"))
-    L.append(arrow([(W / 2, 214), (W / 2, ing_y)]))
-    L.append(label(W / 2 + 10, 230, t["e_access"], anchor="start"))
+    L.append(rect(41, 163, 941, 438, C_FRAME_FILL, C_FRAME_STROKE, rx=18, sw=1.4, dash="7 5"))
+    L.append(rect(1008, 163, 511, 438, C_FRAME_FILL, C_FRAME_STROKE, rx=18, sw=1.4, dash="7 5"))
 
-    # ---- plane containers ----
-    py, ph = 330, 378
-    ctrl_x, ctrl_w = 40, 490
-    data_x, data_w = 710, 490
-    L.append(section(ctrl_x, py, ctrl_w, ph, t["ctrl"], "ctrl"))
-    L.append(section(data_x, py, data_w, ph, t["data"], "data"))
+    # ---- top entry arrows + URLs -----------------------------------------
+    L.append(arrow(504, 89, 504, 168))
+    L.append(arrow(1263, 89, 1263, 168))
+    L.append(text(522, 154, t["url_left"], size=s["url"], fill="#42545b", anchor="start"))
+    L.append(text(1281, 154, t["url_right"], size=s["url"], fill="#42545b", anchor="start"))
 
-    ix, iw = ctrl_x + 34, ctrl_w - 68
-    # Console
-    L.append(node(ix, 358, iw, 42, *t["s_console"], kind="cp"))
-    L.append(arrow([(ix + iw/2, 400), (ix + iw/2, 420)]))
-    # Control gateway
-    L.append(node(ix, 420, iw, 42, *t["s_cgw"], kind="cp"))
-    L.append(arrow([(ix + iw/2, 462), (ix + iw/2, 482)]))
-    # Server (with grouped modules)
-    sy, sh = 482, 140
-    L.append(rect(ix, sy, iw, sh, NODE["core"]["fill"], NODE["core"]["stroke"], sw=1.8))
-    L.append(text(ix + iw/2, sy + 23, t["s_srv"][0], size=13.3, fill=NODE["core"]["ink"], weight="700"))
-    L.append(text(ix + iw/2, sy + 41, t["s_srv"][1], size=10.8, fill=NODE["core"]["ink"]))
-    gy = sy + 58
-    for g in t["groups"]:
-        cont = g.startswith("  ")
-        L.append(text(ix + (40 if cont else 14), gy, g.strip(),
-                      size=(8.9 if cont else 9.3), fill=NODE["core"]["ink"], anchor="start"))
-        gy += 13.2
-    L.append(arrow([(ix + iw/2, sy + sh), (ix + iw/2, 636)]))
-    # Controller
-    L.append(node(ix, 636, iw, 50, *t["s_ctrl"], kind="cp"))
+    # ---- control plane: Envoy -> console / server -------------------------
+    L.append(box(308, 168, 392, 52, t["envoy_control"][0], t["envoy_control"][1],
+                 fill=C_TEAL_FILL, stroke=C_TEAL, tsize=s["envoy_title"], ssize=s["envoy_sub"],
+                 rx=12, sw=1.7, title_y=194, sub_y=215))
+    L.append(f'<path d="M504 220 L504 231 M222 231 L672 231" fill="none" stroke="{C_ARROW}" stroke-width="1.8" stroke-linecap="round"/>')
+    L.append(arrow(222, 231, 222, 261))
+    L.append(arrow(672, 231, 672, 261))
+    L.append(text(232, 252, t["branch_console"], size=12.2, fill="#42545b", anchor="start"))
+    L.append(text(682, 252, t["branch_server"], size=12.2, fill="#42545b", anchor="start"))
+    L.append(box(81, 262, 283, 87, t["console"][0], subs=t["console"][1],
+                 fill="#fbfefe", stroke=C_TEAL, tsize=s["card_title"], ssize=s["card_sub"],
+                 rx=12, sw=1.4, title_y=z["console_title_y"], sub_y=z["console_sub1_y"]))
+    L.append(box(403, 262, 538, 87, t["server"][0], t["server"][1],
+                 fill=C_WHITE, stroke=C_BORDER, tsize=s["card_title"], ssize=s["card_sub"],
+                 rx=13, sw=1.4, align="start", pad=26,
+                 title_y=z["server_title_y"], sub_y=z["server_sub_y"], shadow=True))
+    L.append(text(824, z["replicas_label_y"], t["server"][2], size=s["small"], fill=C_MUTED))
+    for i in range(3):
+        L.append(rect(796 + i * 26, z["replicas_sq_y"], 22, 22, C_WHITE, "#8fa2a6", rx=6, sw=1.3))
 
-    # Data plane chain
-    dx, dw = data_x + 34, data_w - 68
-    L.append(node(dx, 358, dw, 54, *t["s_igw"], kind="dp"))
-    L.append(arrow([(dx + dw/2, 412), (dx + dw/2, 432)], color=C_GREEN, marker="arrowG"))
-    L.append(node(dx, 432, dw, 46, *t["s_mr"], kind="dp"))
-    L.append(arrow([(dx + dw/2, 478), (dx + dw/2, 494)], color=C_GREEN, marker="arrowG"))
-    L.append(node(dx, 494, dw, 62, *t["s_ks"], kind="dp"))
-    L.append(arrow([(dx + dw/2, 556), (dx + dw/2, 574)], color=C_GREEN, marker="arrowG"))
-    L.append(node(dx, 574, dw, 54, *t["s_eng"], kind="deep"))
+    # ---- database / queue / cache under the server ------------------------
+    # DB cylinder
+    L.append(f'<path d="M405 407 A34 8 0 0 1 473 407 L473 448 A34 8 0 0 1 405 448 Z" fill="{C_WHITE}" stroke="#9fb0b2" stroke-width="1.4"/>')
+    L.append(f'<ellipse cx="439" cy="407" rx="34" ry="8" fill="{C_WHITE}" stroke="#9fb0b2" stroke-width="1.4"/>')
+    L.append(text(439, 433, t["db"], size=14.5, fill=C_INK, weight="700"))
+    L.append(text(439, 486, t["postgres"], size=12.8, fill=C_MUTED))
+    # server <-> DB, MQ, Redis
+    L.append(arrow(439, 349, 439, 399, both=True))
+    L.append(arrow(658, 349, 658, 396, both=True))
+    L.append(arrow(905, 349, 905, 396, both=True))
+    L.append(box(508, 396, 302, 60, t["mq"][0], t["mq"][1], fill=C_WHITE, stroke=C_BORDER,
+                 tsize=15.6, ssize=12.0, rx=12, sw=1.4, title_y=425, sub_y=449))
+    L.append(box(842, 396, 128, 60, t["redis"][0], t["redis"][1], fill=C_WHITE, stroke=C_BORDER,
+                 tsize=15.2, ssize=11.8, rx=11, sw=1.4, title_y=420, sub_y=443))
+    L.append(arrow(658, 456, 658, 497))
 
-    # ingress -> each plane (vertical, aligned inside each container)
-    L.append(arrow([(ctrl_x + ctrl_w/2, ing_y + ing_h), (ctrl_x + ctrl_w/2, py)]))
-    L.append(label(ctrl_x + ctrl_w/2 + 10, 322, t["e_ctrl"], anchor="start"))
-    L.append(arrow([(data_x + data_w/2, ing_y + ing_h), (data_x + data_w/2, py)],
-                   color=C_GREEN, marker="arrowG"))
-    L.append(label(data_x + data_w/2 + 10, 322, t["e_data"], anchor="start"))
+    # ---- controller card ---------------------------------------------------
+    L.append(box(403, 498, 538, 74, t["ctrl_title"], t["ctrl_sub"], fill=C_WHITE, stroke=C_BORDER,
+                 tsize=s["card_title"], ssize=12.0, rx=12, sw=1.4, align="start", pad=26,
+                 title_y=531, sub_y=560, shadow=True))
+    L.append(text(z["ctrl_replica_x"], 507, t["ctrl_replica"], size=11.8, fill=C_MUTED))
+    bx = z["badge_x0"]
+    for i, (label, bw) in enumerate(zip(t["ctrl_badges"], z["badge_widths"])):
+        if i == 0:
+            L.append(rect(bx, 525, bw, 28, C_TEAL_DARK, C_TEAL_DARK, rx=8, sw=1.2))
+            L.append(text(bx + bw / 2, 544, label, size=11.8, fill=C_WHITE, weight="700"))
+        else:
+            L.append(rect(bx, 525, bw, 28, C_WHITE, "#93a4a8", rx=8, sw=1.3, dash="4 3"))
+            L.append(text(bx + bw / 2, 544, label, size=10.8, fill=C_MUTED, weight="600"))
+        bx += bw + z["badge_gap"]
 
-    # ---- inter-plane connectors (clean, in the centre corridor) ----
-    mid = (ctrl_x + ctrl_w + data_x) / 2
-    # data plane -> control plane (auth verify / usage)
-    L.append(arrow([(data_x, 524), (ctrl_x + ctrl_w, 524)], color=C_PURPLE, dash="5 3", marker="arrowP"))
-    L.append(label(mid, 516, t["e_wasm"][0]))
-    L.append(label(mid, 503, t["e_wasm"][1]))
-    # control plane -> data plane (reconcile)
-    L.append(arrow([(ctrl_x + ctrl_w, 664), (data_x, 664)]))
-    L.append(label(mid, 656, t["e_recon"][0]))
-    L.append(label(mid, 643, t["e_recon"][1]))
+    # controller <-> Kubernetes resources
+    L.append(arrow(672, 572, 672, 611, both=True))
+    L.append(text(688, 592, t["reconcile"], size=12.4, fill=C_MUTED, anchor="start"))
 
-    # ---- 04 MIDDLEWARE ----
-    mw_y, mw_h = 752, 104
-    L.append(section(40, mw_y, W - 80, mw_h, t["mw"], "mw"))
-    items = [t["pg"], t["rd"], t["mq"], t["st"], t["hr"]]
-    nw, ng = 198, 26
-    ntotal = len(items) * nw + (len(items) - 1) * ng
-    nx0 = (W - ntotal) / 2
-    for i, (a, b) in enumerate(items):
-        L.append(node(nx0 + i * (nw + ng), mw_y + 32, nw, 58, a, b, kind="mw", tsize=12.8))
+    # ---- data plane --------------------------------------------------------
+    L.append(box(1061, 168, 404, 63, t["envoy_data"][0], t["envoy_data"][1],
+                 fill=C_TEAL_FILL, stroke=C_TEAL, tsize=s["envoy_title"], ssize=s["envoy_sub"],
+                 rx=12, sw=1.7, title_y=200, sub_y=223))
+    L.append(arrow(1263, 231, 1263, 317))
+    L.append(box(1066, 318, 394, 58, t["wasm"][0], t["wasm"][1],
+                 fill="#f1fbfc", stroke=C_TEAL, tsize=s["card_title"], ssize=s["card_sub"],
+                 rx=12, sw=1.5, dash="5 4", title_y=346, sub_y=369))
+    L.append(arrow(1263, 376, 1263, 463))
+    L.append(box(1071, 464, 385, 59, t["router"][0], t["router"][1],
+                 fill=C_WHITE, stroke="#c5d0d2", tsize=s["card_title"], ssize=s["card_sub"],
+                 rx=12, sw=1.4, dash="5 4", title_y=491, sub_y=514))
 
-    # plane -> middleware
-    L.append(arrow([(172, py + ph), (172, mw_y)]))
-    L.append(label(182, mw_y - 12, t["e_state"], anchor="start"))
-    L.append(arrow([(844, py + ph), (844, mw_y)], color=C_GREEN, marker="arrowG"))
-    L.append(label(854, mw_y - 12, t["e_weights"], anchor="start"))
-
-    # ---- 05 PLATFORM DEPENDENCIES ----
-    dep_y, dep_h = 880, 84
-    L.append(section(40, dep_y, W - 80, dep_h, t["dep"], "dep"))
-    ditems = [t["d1"], t["d2"], t["d3"], t["d4"]]
-    dnw, dng = 258, 26
-    dtotal = len(ditems) * dnw + (len(ditems) - 1) * dng
-    dx0 = (W - dtotal) / 2
-    for i, (a, b) in enumerate(ditems):
-        L.append(node(dx0 + i * (dnw + dng), dep_y + 32, dnw, 44, a, b, kind="dep", tsize=12.5))
-
-    # ---- legend ----
-    ly = 988
-    L.append(f'<line x1="44" y1="{ly-4}" x2="70" y2="{ly-4}" stroke="{C_BLUE}" stroke-width="1.7" marker-end="url(#arrow)"/>')
-    L.append(text(78, ly, t["lg_flow"], size=10.5, fill=C_MUTED, anchor="start"))
-    L.append(f'<line x1="176" y1="{ly-4}" x2="202" y2="{ly-4}" stroke="{C_GREEN}" stroke-width="1.7" marker-end="url(#arrowG)"/>')
-    L.append(text(210, ly, t["lg_data"], size=10.5, fill=C_MUTED, anchor="start"))
-    L.append(f'<line x1="300" y1="{ly-4}" x2="326" y2="{ly-4}" stroke="{C_PURPLE}" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arrowP)"/>')
-    L.append(text(334, ly, t["lg_async"], size=10.5, fill=C_MUTED, anchor="start"))
+    # ---- Kubernetes resources bar + engines --------------------------------
+    L.append(rect(41, 611, 1477, 95, C_TEAL_FILL, "#d5e5e4", rx=16, sw=1.4, shadow=True))
+    L.append(text(68, 649, t["k8s_title"], size=s["k8s_title"], fill=C_INK, weight="700", anchor="start"))
+    L.append(text(68, 675, t["k8s_sub"], size=z["k8s_sub_size"], fill=C_MUTED, anchor="start"))
+    L.append(box(1092, 638, 154, 57, t["engines"][0], fill=C_WHITE, stroke=C_BORDER,
+                 tsize=s["engine"], rx=10, sw=1.4, shadow=False))
+    L.append(box(1267, 638, 167, 57, t["engines"][1], fill=C_WHITE, stroke=C_BORDER,
+                 tsize=s["engine"], rx=10, sw=1.4, shadow=False))
+    # model-router -> engines (inference request path)
+    L.append(f'<path d="M1263 523 L1263 611 M1169 611 L1350 611" fill="none" stroke="{C_ARROW}" stroke-width="1.8" stroke-linecap="round"/>')
+    L.append(arrow(1169, 611, 1169, 637))
+    L.append(arrow(1350, 611, 1350, 637))
+    L.append(text(1280, 566, t["infer_req"], size=12.4, fill=C_MUTED, anchor="start"))
 
     L.append('</svg>')
     return "\n".join(L)
 
+
 def main():
-    import os
     out_dir = os.path.dirname(os.path.abspath(__file__))
     for lang in ("en", "zh"):
         svg_path = os.path.join(out_dir, f"architecture-{lang}.svg")
@@ -301,7 +348,6 @@ def main():
         except ImportError:
             print("cairosvg not installed; SVG written but PNG skipped")
             continue
-        # 2x scale for retina / docs
         cairosvg.svg2png(url=svg_path, write_to=png_path, scale=2)
         print("wrote", png_path)
 

@@ -1,129 +1,118 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1004" width="1240" height="1004" role="img" aria-label="go-taas 平台架构">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1562 732" width="1562" height="732" role="img" aria-label="控制台/SDK/CLI/Skill — 控制面 / 数据面">
 <defs>
-  <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#2563eb"/></marker>
-  <marker id="arrowG" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#059669"/></marker>
-  <marker id="arrowP" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#9333ea"/></marker>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#f6fbfb"/>
+    <stop offset="45%" stop-color="#f9fcfd"/>
+    <stop offset="100%" stop-color="#f5fbfb"/>
+  </linearGradient>
+  <radialGradient id="glow-teal" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#bfe9e9" stop-opacity="0.50"/>
+    <stop offset="100%" stop-color="#bfe9e9" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glow-blue" cx="50%" cy="50%" r="50%">
+    <stop offset="0%" stop-color="#d4e4fb" stop-opacity="0.50"/>
+    <stop offset="100%" stop-color="#d4e4fb" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+    <path d="M 42 0 L 0 0 0 42" fill="none" stroke="#e6f0f1" stroke-width="1"/>
+  </pattern>
+  <filter id="soft-shadow" x="-8%" y="-25%" width="116%" height="170%">
+    <feDropShadow dx="0" dy="2" stdDeviation="3.2" flood-color="#0d3b3f" flood-opacity="0.075"/>
+  </filter>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="8.2" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 0 0 L 9 4.5 L 0 9 Z" fill="#6f8085"/>
+  </marker>
+  <marker id="arrowStart" markerWidth="9" markerHeight="9" refX="0.8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+    <path d="M 9 0 L 0 4.5 L 9 9 Z" fill="#6f8085"/>
+  </marker>
 </defs>
-<rect width="1240" height="1004" fill="#ffffff"/>
-<text x="620.0" y="46" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="27" fill="#111827" font-weight="700" text-anchor="middle">go-taas 平台架构</text>
-<text x="620.0" y="72" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13" fill="#6b7280" font-weight="400" text-anchor="middle">控制面与推理数据面共处一个 Kubernetes 集群</text>
-<line x1="40" y1="90" x2="1200" y2="90" stroke="#e5e7eb" stroke-width="1"/>
-<rect x="40" y="104" width="1160" height="110" rx="12" ry="12" fill="#fbfcfe" stroke="#dde5ef" stroke-width="1.3" stroke-dasharray="6 4"/>
-<text x="58" y="126" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#475569" font-weight="700" text-anchor="start">01 · 接入层</text>
-<rect x="80.0" y="138" width="340" height="56" rx="8" ry="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="250.0" y="164.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#111827" font-weight="600" text-anchor="middle">Web 控制台</text>
-<text x="250.0" y="179.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#111827" font-weight="400" text-anchor="middle">运维控制台 + 租户控制台 · OIDC SSO</text>
-<rect x="450.0" y="138" width="340" height="56" rx="8" ry="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="620.0" y="164.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#111827" font-weight="600" text-anchor="middle">智能体 &amp; SDK</text>
-<text x="620.0" y="179.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#111827" font-weight="400" text-anchor="middle">OpenAI 兼容 · Python / Go / Node · SSE</text>
-<rect x="820.0" y="138" width="340" height="56" rx="8" ry="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="990.0" y="164.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#111827" font-weight="600" text-anchor="middle">REST · CLI · GitOps</text>
-<text x="990.0" y="179.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#111827" font-weight="400" text-anchor="middle">OpenAPI 3.1 · taas CLI · Agent Skill</text>
-<rect x="380.0" y="238" width="480" height="62" rx="8" ry="8" fill="#0f766e" stroke="#0f766e" stroke-width="1.5"/>
-<text x="620.0" y="267.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#ffffff" font-weight="600" text-anchor="middle">南北向入口</text>
-<text x="620.0" y="282.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#ffffff" font-weight="400" text-anchor="middle">Envoy Gateway · TLS 终结 · 按域名分流</text>
-<path d="M 620.0,214 L 620.0,238" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="626.0" y="218.0" width="173.7" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="630.0" y="230" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">HTTPS · SSE · API Key · OIDC</text>
-<rect x="40" y="330" width="490" height="378" rx="12" ry="12" fill="#f7f8ff" stroke="#c7d2fe" stroke-width="1.3" stroke-dasharray="6 4"/>
-<text x="58" y="352" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#4338ca" font-weight="700" text-anchor="start">02 · 控制面</text>
-<rect x="710" y="330" width="490" height="378" rx="12" ry="12" fill="#f4fdf8" stroke="#a7f3d0" stroke-width="1.3" stroke-dasharray="6 4"/>
-<text x="728" y="352" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#047857" font-weight="700" text-anchor="start">03 · 数据面</text>
-<rect x="74" y="358" width="422" height="42" rx="8" ry="8" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5"/>
-<text x="285.0" y="377.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#312e81" font-weight="600" text-anchor="middle">控制台</text>
-<text x="285.0" y="392.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#312e81" font-weight="400" text-anchor="middle">nginx · Vite bundle · BFF（不直连数据库）</text>
-<path d="M 285.0,400 L 285.0,420" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="74" y="420" width="422" height="42" rx="8" ry="8" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5"/>
-<text x="285.0" y="439.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#312e81" font-weight="600" text-anchor="middle">控制网关（grpc-gateway）</text>
-<text x="285.0" y="454.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#312e81" font-weight="400" text-anchor="middle">HTTP  /api/v1 · /api/v1/admin  →  gRPC</text>
-<path d="M 285.0,462 L 285.0,482" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="74" y="482" width="422" height="140" rx="8" ry="8" fill="#e0e7ff" stroke="#818cf8" stroke-width="1.8"/>
-<text x="285.0" y="505" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.3" fill="#312e81" font-weight="700" text-anchor="middle">TaaS Server — 单 Deployment · 统一 gRPC 进程</text>
-<text x="285.0" y="523" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.8" fill="#312e81" font-weight="400" text-anchor="middle">26 个进程内模块，按域分组：</text>
-<text x="88" y="540" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="9.3" fill="#312e81" font-weight="400" text-anchor="start">身份与租户 — auth · tenancy · account</text>
-<text x="88" y="553.2" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="9.3" fill="#312e81" font-weight="400" text-anchor="start">目录与推理 — model · image · infer · runtime · routing · provider</text>
-<text x="88" y="566.4000000000001" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="9.3" fill="#312e81" font-weight="400" text-anchor="start">商业化 — metering · billing</text>
-<text x="88" y="579.6000000000001" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="9.3" fill="#312e81" font-weight="400" text-anchor="start">平台运维 — accelerator · cluster · resourcemetrics · observability</text>
-<text x="114" y="592.8000000000002" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="8.9" fill="#312e81" font-weight="400" text-anchor="start">tracing · fault · vgpu · optimization</text>
-<text x="88" y="606.0000000000002" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="9.3" fill="#312e81" font-weight="400" text-anchor="start">集成与内容 — audit · webhook · notification · batch</text>
-<text x="114" y="619.2000000000003" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="8.9" fill="#312e81" font-weight="400" text-anchor="start">prompt · evaluation · docs</text>
-<path d="M 285.0,622 L 285.0,636" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="74" y="636" width="422" height="50" rx="8" ry="8" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5"/>
-<text x="285.0" y="659.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#312e81" font-weight="600" text-anchor="middle">TaaS Controller</text>
-<text x="285.0" y="674.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#312e81" font-weight="400" text-anchor="middle">K8s Operator · 调和 · 清点 · 健康 · 预热</text>
-<rect x="744" y="358" width="422" height="54" rx="8" ry="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
-<text x="955.0" y="383.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#064e3b" font-weight="600" text-anchor="middle">推理网关 — Envoy</text>
-<text x="955.0" y="398.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#064e3b" font-weight="400" text-anchor="middle">Wasm 插件：鉴权 · 限流 · 计量 · 追踪</text>
-<path d="M 955.0,412 L 955.0,432" fill="none" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="744" y="432" width="422" height="46" rx="8" ry="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
-<text x="955.0" y="453.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#064e3b" font-weight="600" text-anchor="middle">Model Router</text>
-<text x="955.0" y="468.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#064e3b" font-weight="400" text-anchor="middle">/v1/… → 模型工作负载 Service</text>
-<path d="M 955.0,478 L 955.0,494" fill="none" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="744" y="494" width="422" height="62" rx="8" ry="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
-<text x="955.0" y="516.25" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#064e3b" font-weight="600" text-anchor="middle">KServe 服务栈</text>
-<text x="955.0" y="531.75" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#064e3b" font-weight="400" text-anchor="middle">LLMInferenceService · InferencePool</text>
-<text x="955.0" y="545.25" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#064e3b" font-weight="400" text-anchor="middle">prefill/decode · KV Cache 路由</text>
-<path d="M 955.0,556 L 955.0,574" fill="none" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="744" y="574" width="422" height="54" rx="8" ry="8" fill="#d1fae5" stroke="#34d399" stroke-width="1.5"/>
-<text x="955.0" y="599.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.5" fill="#064e3b" font-weight="600" text-anchor="middle">推理引擎</text>
-<text x="955.0" y="614.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#064e3b" font-weight="400" text-anchor="middle">vLLM · SGLang · TensorRT-LLM / MindIE · 自研</text>
-<path d="M 285.0,300 L 285.0,330" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="291.0" y="310.0" width="102.8" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="295.0" y="322" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">控制台 / 控制域名</text>
-<path d="M 955.0,300 L 955.0,330" fill="none" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="961.0" y="310.0" width="54.0" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="965.0" y="322" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">推理域名</text>
-<path d="M 710,524 L 530,524" fill="none" stroke="#9333ea" stroke-width="1.7" marker-end="url(#arrowP)" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
-<rect x="562.3" y="504.0" width="115.4" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="620.0" y="516" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="middle">校验 Key · 上报用量</text>
-<rect x="561.2" y="491.0" width="117.5" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="620.0" y="503" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="middle">（gRPC / 内部 API）</text>
-<path d="M 530,664 L 710,664" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="573.8" y="644.0" width="92.3" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="620.0" y="656" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="middle">调和 → 服务对象</text>
-<rect x="581.5" y="631.0" width="77.1" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="620.0" y="643" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="middle">（K8s 对象）</text>
-<rect x="40" y="752" width="1160" height="104" rx="12" ry="12" fill="#fffdf4" stroke="#fde68a" stroke-width="1.3" stroke-dasharray="6 4"/>
-<text x="58" y="774" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#92400e" font-weight="700" text-anchor="start">04 · 中间件与存储</text>
-<rect x="73.0" y="784" width="198" height="58" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
-<text x="172.0" y="810.65" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#78350f" font-weight="600" text-anchor="middle">PostgreSQL</text>
-<text x="172.0" y="826.15" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#78350f" font-weight="400" text-anchor="middle">业务真源</text>
-<rect x="297.0" y="784" width="198" height="58" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
-<text x="396.0" y="810.65" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#78350f" font-weight="600" text-anchor="middle">Redis</text>
-<text x="396.0" y="826.15" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#78350f" font-weight="400" text-anchor="middle">缓存 · 限流 · 锁</text>
-<rect x="521.0" y="784" width="198" height="58" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
-<text x="620.0" y="810.65" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#78350f" font-weight="600" text-anchor="middle">RabbitMQ</text>
-<text x="620.0" y="826.15" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#78350f" font-weight="400" text-anchor="middle">任务 · 计量 · 结算</text>
-<rect x="745.0" y="784" width="198" height="58" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
-<text x="844.0" y="810.65" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#78350f" font-weight="600" text-anchor="middle">对象存储</text>
-<text x="844.0" y="826.15" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#78350f" font-weight="400" text-anchor="middle">JuiceFS / MinIO · 模型权重</text>
-<rect x="969.0" y="784" width="198" height="58" rx="8" ry="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
-<text x="1068.0" y="810.65" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#78350f" font-weight="600" text-anchor="middle">Harbor</text>
-<text x="1068.0" y="826.15" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#78350f" font-weight="400" text-anchor="middle">推理引擎镜像仓库</text>
-<path d="M 172,708 L 172,752" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="178.0" y="728.0" width="109.7" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="182" y="740" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">状态 · 账本 · 任务</text>
-<path d="M 844,708 L 844,752" fill="none" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="850.0" y="728.0" width="54.0" height="16.5" fill="#ffffff" opacity="0.93" rx="3"/>
-<text x="854" y="740" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">读取权重</text>
-<rect x="40" y="880" width="1160" height="84" rx="12" ry="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" stroke-dasharray="6 4"/>
-<text x="58" y="902" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#334155" font-weight="700" text-anchor="start">05 · 平台依赖 · HELM CHART</text>
-<rect x="65.0" y="912" width="258" height="44" rx="8" ry="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="194.0" y="931.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#334155" font-weight="600" text-anchor="middle">HAMi</text>
-<text x="194.0" y="947.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#334155" font-weight="400" text-anchor="middle">GPU 切分</text>
-<rect x="349.0" y="912" width="258" height="44" rx="8" ry="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="478.0" y="931.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#334155" font-weight="600" text-anchor="middle">Volcano</text>
-<text x="478.0" y="947.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#334155" font-weight="400" text-anchor="middle">Gang Scheduling</text>
-<rect x="633.0" y="912" width="258" height="44" rx="8" ry="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="762.0" y="931.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#334155" font-weight="600" text-anchor="middle">GPU / NPU Operator</text>
-<text x="762.0" y="947.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#334155" font-weight="400" text-anchor="middle">驱动 · 设备插件</text>
-<rect x="917.0" y="912" width="258" height="44" rx="8" ry="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="1046.0" y="931.5" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#334155" font-weight="600" text-anchor="middle">可观测栈</text>
-<text x="1046.0" y="947.0" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.5" fill="#334155" font-weight="400" text-anchor="middle">Prometheus · OTel · Loki</text>
-<line x1="44" y1="984" x2="70" y2="984" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arrow)"/>
-<text x="78" y="988" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">控制流</text>
-<line x1="176" y1="984" x2="202" y2="984" stroke="#059669" stroke-width="1.7" marker-end="url(#arrowG)"/>
-<text x="210" y="988" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">数据面</text>
-<line x1="300" y1="984" x2="326" y2="984" stroke="#9333ea" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arrowP)"/>
-<text x="334" y="988" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.5" fill="#6b7280" font-weight="400" text-anchor="start">异步 / 回调</text>
+<rect width="1562" height="732" fill="url(#bg)"/>
+<rect width="1562" height="732" fill="url(#grid)" opacity="0.7"/>
+<ellipse cx="70" cy="20" rx="500" ry="230" fill="url(#glow-teal)"/>
+<ellipse cx="1520" cy="10" rx="330" ry="190" fill="url(#glow-blue)"/>
+<ellipse cx="90" cy="690" rx="430" ry="180" fill="url(#glow-teal)" opacity="0.65"/>
+<rect x="80" y="23" width="676" height="66" rx="16" ry="16" fill="#ffffff" stroke="#e3ebec" stroke-width="1.3" filter="url(#soft-shadow)"/>
+<rect x="805" y="23" width="675" height="66" rx="16" ry="16" fill="#ffffff" stroke="#e3ebec" stroke-width="1.3" filter="url(#soft-shadow)"/>
+<text x="418" y="54" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="19.5" fill="#0e1c22" font-weight="700" text-anchor="middle">控制台/SDK/CLI/Skill</text>
+<text x="418" y="77" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.6" fill="#5f7177" font-weight="400" text-anchor="middle">OpenAPI兼容 · 推理服务 · 计量计费 · 配额管理等控制面功能</text>
+<text x="1142" y="54" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="19.5" fill="#0e1c22" font-weight="700" text-anchor="middle">智能体/SDK/Chatbot</text>
+<text x="1142" y="77" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.6" fill="#5f7177" font-weight="400" text-anchor="middle">OpenAI 兼容 · 流式 SSE · 多模态</text>
+<line x1="40" y1="118" x2="1522" y2="118" stroke="#dde6e7" stroke-width="1"/>
+<text x="42" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16" fill="#0f7c84" font-weight="700" text-anchor="start">控制面</text>
+<text x="118" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#5f7177" font-weight="400" text-anchor="start">配置 · 计量 · 编排</text>
+<text x="1010" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16" fill="#0f7c84" font-weight="700" text-anchor="start">数据面</text>
+<text x="1088" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.5" fill="#5f7177" font-weight="400" text-anchor="start">推理流量</text>
+<rect x="41" y="163" width="941" height="438" rx="18" ry="18" fill="#f7fcfd" stroke="#cbd7d9" stroke-width="1.4" stroke-dasharray="7 5"/>
+<rect x="1008" y="163" width="511" height="438" rx="18" ry="18" fill="#f7fcfd" stroke="#cbd7d9" stroke-width="1.4" stroke-dasharray="7 5"/>
+<line x1="504" y1="89" x2="504" y2="168" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="1263" y1="89" x2="1263" y2="168" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="522" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.0" fill="#42545b" font-weight="400" text-anchor="start">https://taas.example.com</text>
+<text x="1281" y="154" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="13.0" fill="#42545b" font-weight="400" text-anchor="start">https://llm.example.com</text>
+<rect x="308" y="168" width="392" height="52" rx="12" ry="12" fill="#edf8f9" stroke="#0f7c84" stroke-width="1.7"/>
+<text x="504.0" y="194" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="17.5" fill="#0e1c22" font-weight="700" text-anchor="middle">Envoy · 控制面</text>
+<text x="504.0" y="215" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">TLS 终止 · 分别路由到 console 与 server</text>
+<path d="M504 220 L504 231 M222 231 L672 231" fill="none" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round"/>
+<line x1="222" y1="231" x2="222" y2="261" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="672" y1="231" x2="672" y2="261" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="232" y="252" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#42545b" font-weight="400" text-anchor="start">/ · /admin</text>
+<text x="682" y="252" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#42545b" font-weight="400" text-anchor="start">/api/v1/*</text>
+<rect x="81" y="262" width="283" height="87" rx="12" ry="12" fill="#fbfefe" stroke="#0f7c84" stroke-width="1.4"/>
+<text x="222.5" y="293" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16.6" fill="#0e1c22" font-weight="700" text-anchor="middle">taas-console</text>
+<text x="222.5" y="316" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">静态页面</text>
+<text x="222.5" y="334.2" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">管理 / 用户控制台</text>
+<rect x="403" y="262" width="538" height="87" rx="13" ry="13" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4" filter="url(#soft-shadow)"/>
+<text x="429" y="297" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16.6" fill="#0e1c22" font-weight="700" text-anchor="start">taas-server · 20+微服务</text>
+<text x="429" y="325" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="start">gRPC 9090 · REST 9091 · metrics 9092</text>
+<text x="824" y="286" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.0" fill="#5f7177" font-weight="400" text-anchor="middle">多副本</text>
+<rect x="796" y="293" width="22" height="22" rx="6" ry="6" fill="#ffffff" stroke="#8fa2a6" stroke-width="1.3"/>
+<rect x="822" y="293" width="22" height="22" rx="6" ry="6" fill="#ffffff" stroke="#8fa2a6" stroke-width="1.3"/>
+<rect x="848" y="293" width="22" height="22" rx="6" ry="6" fill="#ffffff" stroke="#8fa2a6" stroke-width="1.3"/>
+<path d="M405 407 A34 8 0 0 1 473 407 L473 448 A34 8 0 0 1 405 448 Z" fill="#ffffff" stroke="#9fb0b2" stroke-width="1.4"/>
+<ellipse cx="439" cy="407" rx="34" ry="8" fill="#ffffff" stroke="#9fb0b2" stroke-width="1.4"/>
+<text x="439" y="433" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="14.5" fill="#0e1c22" font-weight="700" text-anchor="middle">DB</text>
+<text x="439" y="486" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.8" fill="#5f7177" font-weight="400" text-anchor="middle">PostgreSQL</text>
+<line x1="439" y1="349" x2="439" y2="399" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-start="url(#arrowStart)" marker-end="url(#arrow)"/>
+<line x1="658" y1="349" x2="658" y2="396" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-start="url(#arrowStart)" marker-end="url(#arrow)"/>
+<line x1="905" y1="349" x2="905" y2="396" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-start="url(#arrowStart)" marker-end="url(#arrow)"/>
+<rect x="508" y="396" width="302" height="60" rx="12" ry="12" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4"/>
+<text x="659.0" y="425" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15.6" fill="#0e1c22" font-weight="700" text-anchor="middle">MQ · RabbitMQ</text>
+<text x="659.0" y="449" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.0" fill="#5f7177" font-weight="400" text-anchor="middle">期望状态 · 任务</text>
+<rect x="842" y="396" width="128" height="60" rx="11" ry="11" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4"/>
+<text x="906.0" y="420" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15.2" fill="#0e1c22" font-weight="700" text-anchor="middle">Redis</text>
+<text x="906.0" y="443" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.8" fill="#5f7177" font-weight="400" text-anchor="middle">缓存 · 限流</text>
+<line x1="658" y1="456" x2="658" y2="497" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="403" y="498" width="538" height="74" rx="12" ry="12" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4" filter="url(#soft-shadow)"/>
+<text x="429" y="531" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16.6" fill="#0e1c22" font-weight="700" text-anchor="start">taas-controller</text>
+<text x="429" y="560" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.0" fill="#5f7177" font-weight="400" text-anchor="start">消费 MQ · 调谐 K8s 对象 · 预热与清理</text>
+<text x="661" y="507" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.8" fill="#5f7177" font-weight="400" text-anchor="middle">多副本 · Lease 选主</text>
+<rect x="753" y="525" width="40" height="28" rx="8" ry="8" fill="#0a7078" stroke="#0a7078" stroke-width="1.2"/>
+<text x="773.0" y="544" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="11.8" fill="#ffffff" font-weight="700" text-anchor="middle">主</text>
+<rect x="801" y="525" width="44" height="28" rx="8" ry="8" fill="#ffffff" stroke="#93a4a8" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="823.0" y="544" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.8" fill="#5f7177" font-weight="600" text-anchor="middle">备</text>
+<rect x="853" y="525" width="44" height="28" rx="8" ry="8" fill="#ffffff" stroke="#93a4a8" stroke-width="1.3" stroke-dasharray="4 3"/>
+<text x="875.0" y="544" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="10.8" fill="#5f7177" font-weight="600" text-anchor="middle">备</text>
+<line x1="672" y1="572" x2="672" y2="611" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-start="url(#arrowStart)" marker-end="url(#arrow)"/>
+<text x="688" y="592" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.4" fill="#5f7177" font-weight="400" text-anchor="start">调谐</text>
+<rect x="1061" y="168" width="404" height="63" rx="12" ry="12" fill="#edf8f9" stroke="#0f7c84" stroke-width="1.7"/>
+<text x="1263.0" y="200" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="17.5" fill="#0e1c22" font-weight="700" text-anchor="middle">Envoy · 数据面</text>
+<text x="1263.0" y="223" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">推理主机名 · /v1/chat · SSE</text>
+<line x1="1263" y1="231" x2="1263" y2="317" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="1066" y="318" width="394" height="58" rx="12" ry="12" fill="#f1fbfc" stroke="#0f7c84" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="1263.0" y="346" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16.6" fill="#0e1c22" font-weight="700" text-anchor="middle">Wasm 插件</text>
+<text x="1263.0" y="369" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">鉴权 · 限流 · 计量 · 路由</text>
+<line x1="1263" y1="376" x2="1263" y2="463" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="1071" y="464" width="385" height="59" rx="12" ry="12" fill="#ffffff" stroke="#c5d0d2" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="1263.5" y="491" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="16.6" fill="#0e1c22" font-weight="700" text-anchor="middle">model-router（可选第二跳）</text>
+<text x="1263.5" y="514" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.2" fill="#5f7177" font-weight="400" text-anchor="middle">按模型选端点 · 转发外部模型</text>
+<rect x="41" y="611" width="1477" height="95" rx="16" ry="16" fill="#edf8f9" stroke="#d5e5e4" stroke-width="1.4" filter="url(#soft-shadow)"/>
+<text x="68" y="649" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15.5" fill="#0e1c22" font-weight="700" text-anchor="start">Kubernetes 资源</text>
+<text x="68" y="675" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.3" fill="#5f7177" font-weight="400" text-anchor="start">CRD: LLMInferenceService · InferencePool · Job (权重下载 / 预热)</text>
+<rect x="1092" y="638" width="154" height="57" rx="10" ry="10" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4"/>
+<text x="1169.0" y="671.89" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15.4" fill="#0e1c22" font-weight="700" text-anchor="middle">vLLM</text>
+<rect x="1267" y="638" width="167" height="57" rx="10" ry="10" fill="#ffffff" stroke="#d6e0e2" stroke-width="1.4"/>
+<text x="1350.5" y="671.89" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="15.4" fill="#0e1c22" font-weight="700" text-anchor="middle">SGLang</text>
+<path d="M1263 523 L1263 611 M1169 611 L1350 611" fill="none" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round"/>
+<line x1="1169" y1="611" x2="1169" y2="637" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="1350" y1="611" x2="1350" y2="637" stroke="#6f8085" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="1280" y="566" font-family="'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'WenQuanYi Zen Hei', sans-serif" font-size="12.4" fill="#5f7177" font-weight="400" text-anchor="start">推理请求</text>
 </svg>

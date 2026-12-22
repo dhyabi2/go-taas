@@ -103,19 +103,19 @@
 ## 架构
 
 <p align="center">
-  <img src="./assets/architecture/architecture-zh.png" alt="go-taas 平台架构：接入层、南北向入口、控制面、数据面、中间件与存储、平台依赖" title="go-taas 平台架构" width="100%" />
+  <img src="./assets/architecture/architecture-zh.png" alt="go-taas 平台架构：控制面 Envoy 将 / 与 /admin 路由到 taas-console、/api/v1/* 路由到 taas-server；数据面 Envoy 前置 Wasm 插件、可选 model-router 与 vLLM/SGLang 引擎；PostgreSQL、RabbitMQ、Redis、多副本 controller 与 Kubernetes 资源" title="go-taas 平台架构" width="100%" />
 </p>
 
 <sub>Editable source: <a href="./assets/architecture/architecture-zh.svg">architecture-zh.svg</a></sub>
 
-- 流量按受众分流：管理员经**控制面 Gateway**（HTTP，由 `grpc-gateway` 从 Protobuf 契约生成）进入，智能体与 SDK 调用**推理 Gateway**（Envoy + Wasm）；两者都通过集群的南北向入口（Envoy Gateway + TLS 终结）对外暴露。
-- 两个网关作为独立工作负载部署，控制面 API 与推理 API 的扩缩容、升级与故障域完全隔离。
-- 推理流量经 **Envoy 推理网关（Wasm）→ Model Router → 模型所属 KServe 工作负载 Service → 引擎 Pod**；Model Router 是独立无状态 Deployment，控制面滚动发布不会中断在途生成。
+- 流量按受众经**两个独立的 Envoy 网关**进入：**控制面 Envoy**（Chart 自建的 `taas-console` Gateway，`https://taas.example.com`）终止 TLS，把 `/` 与 `/admin` 交给 `taas-console`（静态页面与管理 / 用户控制台），把 `/api/v1/*` 直达 `taas-server`；**数据面 Envoy**（`taas-inference`，`https://llm.example.com`）经 Wasm 插件承载 `/v1/chat` 与 SSE 推理流量。每个 Gateway 各配独立的 `EnvoyProxy`（独立的 Envoy Deployment 与 Service），两个平面不共用 Envoy 进程。
+- 推理流量经 **Envoy 数据面 → Wasm 插件（鉴权 · 限流 · 计量 · 路由）→ model-router（可选第二跳：按模型选端点，或转发外部模型）→ vLLM / SGLang 引擎**。Model Router 是无状态 Deployment，控制面滚动发布不会中断在途生成。
 - API 按受众分区：普通用户控制台及其租户调用 `/api/v1/*`，`/api/v1/admin/*` 专供 admin 控制台；携带错误面会话的请求会在进入任何 handler 之前被拒绝。
-- **gRPC Server 以单个 Deployment 承载全部 26 个微服务** —— `auth`、`tenancy`、`account`、`model`、`image`、`infer`、`runtime`、`routing`、`provider`、`metering`、`billing`、`batch`、`audit`、`webhook`、`notification`、`observability`、`tracing`、`resourcemetrics`、`accelerator`、`cluster`、`optimization`、`prompt`、`evaluation`、`fault`、`vgpu`、`docs` —— 模块间进程内调用，并经**消息队列**（RabbitMQ）把工作交给 Controller，API 服务与 Kubernetes 调谐解耦。
-- 鉴权、计量与路由运行在推理 Gateway 的 **Wasm 插件**中，推理流量不经过业务进程。
-- 推理 Gateway 通过 **gRPC 调用 `auth` 模块**校验每个 API Key，两级缓存（Wasm 本地 TTL 缓存 → Redis）支撑；超时或 `auth` 不可用时按 fail-closed 拒绝。
-- **集群网络**：Pod 之间经集群 CNI 网络通信并使用 ClusterIP Service 与 CoreDNS 服务发现；南北向流量经 Envoy Gateway + TLS 终结进入；NetworkPolicy 隔离控制面、数据面与租户命名空间；推理数据链路可选走 **RDMA 网络**（RoCE / InfiniBand），控制面保持常规以太网。
+- **`taas-server` 在单个 Deployment 中运行 20+ 微服务（26 个模块）** —— `auth`、`tenancy`、`account`、`model`、`image`、`infer`、`runtime`、`routing`、`provider`、`metering`、`billing`、`batch`、`audit`、`webhook`、`notification`、`observability`、`tracing`、`resourcemetrics`、`accelerator`、`cluster`、`optimization`、`prompt`、`evaluation`、`fault`、`vgpu`、`docs` —— 模块间进程内调用，并经 **RabbitMQ** 把期望状态与任务交给 `taas-controller`。
+- **`taas-controller` 以多副本运行并通过 Lease 选主**：消费 RabbitMQ、调谐 Kubernetes 资源（`LLMInferenceService`、`InferencePool`、权重下载 / 预热 `Job`），并负责预热与清理。PostgreSQL 是业务真源，RabbitMQ 承载期望状态与任务，Redis 提供缓存与限流。
+- 鉴权、计量与路由运行在数据面 Envoy 的 **Wasm 插件**中，推理流量不经过业务进程。
+- 数据面 Wasm 插件通过 **gRPC 调用 `auth` 模块**校验每个 API Key，两级缓存（Wasm 本地 TTL 缓存 → Redis）支撑；超时或 `auth` 不可用时按 fail-closed 拒绝。
+- **集群网络**：Pod 之间经集群 CNI 网络通信并使用 ClusterIP Service 与 CoreDNS 服务发现；南北向流量经两个独立的 Envoy Gateway + TLS 终结进入；NetworkPolicy 隔离控制面、数据面与租户命名空间；推理数据链路可选走 **RDMA 网络**（RoCE / InfiniBand），控制面保持常规以太网。
 - 推理服务与控制面共享**同一个 Kubernetes 集群**，通过 Namespace、节点标签与污点/容忍度隔离。
 
 组件职责、网关设计与协作流程详见[架构设计文档](./site/docs/design/architecture.zh-cn.md)。

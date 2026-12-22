@@ -12,9 +12,9 @@
 
 ## 1. Architecture Overview and Topology Design
 
-![go-taas platform architecture: access, north-south ingress, control plane, data plane, middleware and storage, and platform dependencies](../../../assets/architecture/architecture-en.png)
+![go-taas platform architecture: the control-plane Envoy routes / and /admin to taas-console and /api/v1/* to taas-server; the data-plane Envoy fronts a Wasm plugin, optional model-router and vLLM/SGLang engines; PostgreSQL, RabbitMQ, Redis, a multi-replica controller and Kubernetes resources](../../../assets/architecture/architecture-en.png)
 
-Five layers, one cluster: clients enter through a single north-south ingress that splits traffic by hostname; the control plane and the inference data plane are separate workloads with separate failure domains; both share the middleware and the Kubernetes cluster beneath.
+Two planes, one cluster: console / SDK / CLI / Skill traffic enters through the **control-plane Envoy** (`taas-console` Gateway, `https://taas.example.com`), which routes `/` and `/admin` to `taas-console` and sends `/api/v1/*` straight to `taas-server`; agents and SDKs enter through the **data-plane Envoy** (`taas-inference` Gateway, `https://llm.example.com`), which fronts the Wasm plugin, the optional `model-router` and the vLLM / SGLang engines. `taas-server` runs 20+ microservices in one Deployment, backed by PostgreSQL, RabbitMQ and Redis; a multi-replica `taas-controller` (Lease leader election) reconciles the Kubernetes resources (`LLMInferenceService`, `InferencePool`, Jobs). Each Envoy has its own `EnvoyProxy`, so the two planes never share an Envoy process.
 
 ### 1.1 Control Plane / Data Plane Separation
 
@@ -44,7 +44,7 @@ The route's parent Gateway, backend Service and timeouts stay **chart-owned**: t
 
 | Mechanism | Decision |
 | --- | --- |
-| One gRPC process | All **26 modules** run in a single Deployment and call each other in-process — no per-module process and no per-module network hop. |
+| One gRPC process | All **20+ microservices (26 modules)** run in a single Deployment and call each other in-process — no per-module process and no per-module network hop. |
 | Queue decoupling | The server only serves APIs, writes desired state and publishes messages; the **Controller** consumes them from RabbitMQ and drives Kubernetes, so the two scale and restart independently. |
 | Generated REST | Control-plane HTTP/JSON APIs and the OpenAPI document are generated from the Protobuf contract by `grpc-gateway`. |
 | No business hop | Envoy proxies an inference request straight to the serving workload; authentication and metering happen in Wasm, so business processes are never a forwarding bottleneck and streaming responses are not copied twice. |
@@ -68,13 +68,22 @@ The dependencies and responsibility boundaries between components are as follows
 
 ```mermaid
 flowchart TD
-    subgraph edge["Edge"]
+    subgraph access["Access"]
         direction LR
-        CGW["Control Gateway (HTTP)<br/>grpc-gateway · /api/v1/* · /api/v1/admin/*"]
-        DGW["Inference Gateway<br/>Envoy + Wasm (auth · metering · routing)"]
+        CLIENTS["Console / SDK / CLI / Skill<br/>control-plane features"]
+        AGENTS["Agents / SDK / Chatbot<br/>OpenAI-compatible · SSE · multimodal"]
     end
 
-    subgraph mods["Microservices — one Deployment (26 modules)"]
+    subgraph edge["Edge — one Envoy per plane"]
+        direction LR
+        CENV["Envoy · control plane<br/>TLS termination · / + /admin → console, /api/v1/* → server"]
+        CONS["taas-console<br/>static pages"]
+        DENV["Envoy · data plane<br/>inference hostname · /v1/chat · SSE"]
+        WASM["Wasm plugin<br/>auth · rate limit · metering · routing"]
+        MR["model-router<br/>optional second hop"]
+    end
+
+    subgraph mods["taas-server — one Deployment (20+ microservices / 26 modules)"]
         direction TB
         subgraph m_acc["Access and tenancy"]
             direction LR
@@ -117,10 +126,14 @@ flowchart TD
         end
     end
 
-    CGW --> mods
-    DGW --> RT["Inference services"]
-    DGW -.->|gRPC verify API key| AUTH
-    DGW -.->|metering events| MQ["Message queue (RabbitMQ)"]
+    CLIENTS -->|"https://taas.example.com"| CENV
+    AGENTS -->|"https://llm.example.com"| DENV
+    CENV -->|"/ + /admin"| CONS
+    CENV -->|"/api/v1/*"| mods
+    DENV --> WASM --> MR
+    MR --> ENG["vLLM / SGLang engines"]
+    WASM -.->|gRPC verify API key| AUTH
+    WASM -.->|metering events| MQ["RabbitMQ<br/>desired state · jobs"]
 
     AUTH --> PG[(PostgreSQL)]
     AUTH --> RD[(Redis)]
@@ -157,24 +170,27 @@ flowchart TD
     EVALUATION --> MQ
     DOCS --> PG
 
-    MQ --> CTRL["Controller<br/>K8s resource reconciliation"]
+    MQ --> CTRL["Controller<br/>multi-replica · Lease leader"]
     MQ --> ACCELERATOR
     MQ --> CLUSTER
-    CTRL --> K8S["Kubernetes API<br/>inference workloads · image pre-pull · resource samples"]
+    CTRL --> K8S["Kubernetes resources<br/>LLMInferenceService · InferencePool · Job"]
     CTRL --> RESOURCEMETRICS
-    RT -.-> JFS
+    K8S --> ENG
+    classDef access fill:#F4FBFC,stroke:#0F7C84,stroke-width:1.5px,color:#0B383D
     classDef edge fill:#007F86,stroke:#00565C,stroke-width:2px,color:#FFFFFF
     classDef svc fill:#CFE9EA,stroke:#4E9CA0,stroke-width:1.5px,color:#0B383D
     classDef core fill:#0B4F55,stroke:#083B40,stroke-width:2px,color:#FFFFFF
     classDef store fill:#E7ECEE,stroke:#9AACB1,stroke-width:1.5px,color:#23343A
     classDef ext fill:#FBE7CF,stroke:#D08A3C,stroke-width:2px,color:#6B3B08
     classDef gpu fill:#FADDD1,stroke:#D2704E,stroke-width:2px,color:#71260E
-    class CGW,DGW edge
-    class MQ,CTRL core
+    class CLIENTS,AGENTS access
+    class CENV,DENV edge
+    class CONS,WASM,MR svc
+    class MQ,CTRL,K8S,ENG core
     class AUTH,TENANCY,ACCOUNT,MODEL,IMAGE,INFER,RUNTIME,ROUTING,PROVIDER,ACCELERATOR,CLUSTER,BATCH,METERING,BILLING,OPTIMIZATION,OBSERVABILITY,TRACING,RESOURCEMETRICS,AUDIT,WEBHOOK,NOTIFICATION,PROMPT,EVALUATION,DOCS svc
     class PG,RD,JFS,REG,FSTORE store
     class IDP,EXT,HOOK ext
-    class K8S,RT gpu
+    style access fill:#F7FCFD,stroke:#BBD6D8,stroke-width:1.5px,color:#2A6A6F
     style edge fill:#EFF7F7,stroke:#9CC7C9,stroke-width:1.5px,color:#2A6A6F
     style mods fill:#F5F9F9,stroke:#B4C7CA,stroke-width:1.5px,color:#2F5B60
     style m_acc fill:#EAF4F5,stroke:#A9CDCF,stroke-width:1px,color:#2A6A6F
@@ -184,11 +200,12 @@ flowchart TD
     style m_prompt fill:#EAF4F5,stroke:#A9CDCF,stroke-width:1px,color:#2A6A6F
 ```
 
+
 ### Microservice inventory
 
-The single Deployment hosts 26 microservice modules. Every module is listed
-below with its responsibility boundary and the feature points it implements
-(backlog numbers):
+The single Deployment hosts the 20+ microservices (26 modules). Every module
+is listed below with its responsibility boundary and the feature points it
+implements (backlog numbers):
 
 | # | Module | Core responsibility | Feature points |
 | --- | --- | --- | --- |
