@@ -1,3 +1,10 @@
+# [1.151.0](https://github.com/go-taas/go-taas/compare/v1.150.0...v1.151.0) (2026-12-22)
+
+
+### Features
+
+* **helm:** route /api directly to the server on the console gateway ([15d1b6f](https://github.com/go-taas/go-taas/commit/15d1b6f9db9b853b65ab09640d875195a858412a))
+
 # [1.150.0](https://github.com/go-taas/go-taas/compare/v1.149.3...v1.150.0) (2026-12-17)
 
 
