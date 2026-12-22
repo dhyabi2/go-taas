@@ -13,7 +13,7 @@ connects the control plane to an operator-managed service.
 | `Service/<release>-server` | always | ClusterIP by default; the gRPC and monitor ports are published too |
 | `Deployment/<release>-console` | `console.enabled` | `taas-console`: the standalone frontend (nginx serving the Vite bundle), proxying `/api/` to the server's gateway |
 | `Service/<release>-console` | `console.enabled` | ClusterIP by default; the console's HTTP port |
-| `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` | `console.gateway.enabled` | the control-plane entry: TLS for `console.hostname`, routes `/` to the console Service, and pins the Envoy Service/Deployment to `taas-console` |
+| `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` | `console.gateway.enabled` | the control-plane entry: TLS for `console.hostname`, routes `/api/` straight to the server gateway and `/` to the console Service, and pins the Envoy Service/Deployment to `taas-console` |
 | `Gateway/taas-inference`, `EnvoyProxy/taas-inference` | `dataPlane.enabled` | the data-plane entry: TLS for the inference hostname with its own Envoy Service/Deployment; the server publishes `HTTPRoute/taas-data-plane` on it |
 | `Deployment/<release>-model-router` | `modelRouter.enabled` | `taas-model-router`: sends a chat completion for a provider-backed model to the provider and everything else to the inference gateway |
 | `Service/<release>-model-router` | `modelRouter.enabled` | ClusterIP; the router's HTTP port, a backend of the data-plane route |
@@ -96,7 +96,7 @@ inference traffic never share a proxy or a lifecycle:
 | --- | --- | --- |
 | Gateway | `taas-console` (this chart, `console.gateway.enabled`) | `taas-inference` (this chart, `dataPlane.enabled`) |
 | Route | `HTTPRoute/taas-console` (this chart) | `HTTPRoute/taas-data-plane` (published by the server) |
-| Serves | the console hostname; nginx proxies `/api/` to the server | only the inference hostname |
+| Serves | the console hostname: `/api/` straight to the server gateway, `/` to the console Service | only the inference hostname |
 | EnvoyProxy → Envoy Service/Deployment | `taas-console` | `taas-inference` |
 | Address | its own LoadBalancer address | its own LoadBalancer address |
 
@@ -120,11 +120,23 @@ console:
 ```
 
 The chart creates three objects for the control plane: the `Gateway`, the
-`HTTPRoute` that attaches to its `https` listener and sends `/` to the console
-Service, and the `EnvoyProxy` that pins the proxy's Service and Deployment to
-`taas-console`. The listener pins `console.hostname` (the hostname is a chart
-value, unlike the inference hostname), so a mismatch cannot silently serve
-another site's certificate.
+`HTTPRoute` that attaches to its `https` listener, and the `EnvoyProxy` that
+pins the proxy's Service and Deployment to `taas-console`. The route splits the
+console hostname by path:
+
+| Path | Backend | Why |
+| --- | --- | --- |
+| `/api/` | `<release>-server` Service, port `taasServer.service.gateway.port` (9091) | API traffic goes straight to the server's REST gateway instead of hopping through the console's nginx |
+| `/` | `<release>-console` Service, port `console.service.port` (8080) | SPA assets and history fallback (`/`, `/admin/...`) |
+
+The trailing slash on `/api/` is load-bearing: browser-side SPA routes such as
+`/api-keys` and `/api-docs` must stay on the console backend. Both rules use
+`console.gateway.requestTimeout` (900s), because model and image uploads are
+long single requests on `/api/`. The console image still proxies `/api/` itself
+for direct Service exposure (port-forward, NodePort, LoadBalancer); on this
+Gateway the API never takes that extra hop. The listener pins `console.hostname`
+(the hostname is a chart value, unlike the inference hostname), so a mismatch
+cannot silently serve another site's certificate.
 
 1. Create the TLS Secret in the release namespace:
 
@@ -367,9 +379,12 @@ The chart deploys the console as its own `Deployment/<release>-console` and
 `Service/<release>-console` (nginx serving the Vite bundle, proxying `/api/` to
 the server's gateway). With `console.gateway.enabled` the chart also creates the
 control-plane `Gateway/taas-console`, its `HTTPRoute` and its `EnvoyProxy`, and
-you only supply the TLS Secret and DNS (see
+you only supply the TLS Secret and DNS; the route sends `/api/` directly to the
+server gateway and `/` to the console Service (see
 [One Gateway per plane](#one-gateway-per-plane)). Otherwise attach the console
-to the Gateway that terminates TLS for your hostname (see
+to the Gateway that terminates TLS for your hostname. The example below keeps
+the same split so API requests do not hop through nginx; routing `/` alone to
+the console Service also works because its nginx proxies `/api/` (see
 [Gateway API and Envoy Gateway](../../../site/docs/getting-started/installation.md#31-gateway-api-and-envoy-gateway)):
 
 ```yaml
@@ -391,19 +406,31 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /api/
+      backendRefs:
+        - kind: Service
+          name: <release>-server
+          port: 9091
+      timeouts:
+        request: 900s      # model and image uploads are long single requests
+    - matches:
+        - path:
+            type: PathPrefix
             value: /
       backendRefs:
         - kind: Service
           name: <release>-console
           port: 8080
       timeouts:
-        request: 900s      # model and image uploads are long single requests
+        request: 900s
 ```
 
 The console proxies `/api/` to the server's gateway (`TASS_PROXY_PASS`,
-defaulting to the `<release>-server` service). Alternatively set
-`console.service.type: NodePort` or `LoadBalancer` and put your own proxy in
-front of it; terminate TLS somewhere before the console.
+defaulting to the `<release>-server` service) when it is reached directly, so a
+single `/` rule to the console also works; the split above avoids that extra
+hop on the public host. Alternatively set `console.service.type: NodePort` or
+`LoadBalancer` and put your own proxy in front of it; terminate TLS somewhere
+before the console.
 
 The server fails fast when a dependency is unreachable and Kubernetes restarts
 it, so on a fresh install it may restart once or twice while the in-cluster
@@ -526,7 +553,7 @@ Three mechanisms, highest precedence first:
 | `secrets.webhookSecretEncryptionKey` / `providerSecretEncryptionKey` | `""` | empty generates a random key |
 | `taasServer.enabled` / `replicaCount` | `true` / `1` | deploy the control-plane server |
 | `taasServer.service.type` | `ClusterIP` | `ClusterIP`, `NodePort` or `LoadBalancer` |
-| `taasServer.service.gateway.port` | `9091` | REST gateway (the console proxies `/api/` to it) |
+| `taasServer.service.gateway.port` | `9091` | REST gateway: backend of the control-plane `/api/` route and the console proxy target |
 | `taasServer.service.grpc.enabled` / `port` | `true` / `9090` | gRPC API |
 | `taasServer.service.monitor.enabled` / `port` | `true` / `9092` | Prometheus metrics and `/healthz` |
 | `taasServer.args` | `[]` | extra container arguments |
@@ -538,10 +565,10 @@ Three mechanisms, highest precedence first:
 | `console.hostname` | `""` | public console hostname; required when `console.gateway.enabled` is true |
 | `console.gateway.enabled` | `false` | create the control-plane `taas-console` Gateway, console HTTPRoute and EnvoyProxy |
 | `console.gateway.name` / `className` / `tlsSecretName` | `taas-console` / `eg` / `taas-console-tls` | Gateway object name, GatewayClass and the TLS Secret covering `console.hostname` |
-| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | Envoy image override for the control-plane proxy; console route request timeout |
+| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | Envoy image override for the control-plane proxy; request timeout of both control-plane route rules (`/api/` and `/`) |
 | `console.gateway.envoyProxy.apiVersion` | `config.gateway.envoyproxy.io/v1alpha1` | API version of the control-plane EnvoyProxy (`gateway.envoyproxy.io/v1alpha1` on older Envoy Gateway) |
 | `console.gateway.envoyService.loadBalancerIP` | `""` | pin the control-plane Envoy Service address |
-| `console.proxyPass` | `""` | the gateway `/api/` is proxied to; defaults to the server service |
+| `console.proxyPass` | `""` | the gateway `/api/` is proxied to when the console Service is reached directly; defaults to the server service |
 | `console.extraEnv` / `extraVolumes` / `extraVolumeMounts` | `[]` | escape hatches for the console pod |
 | `controller.enabled` / `replicaCount` | `true` / `2` | deploy the reconciler; two replicas for high availability |
 | `controller.leaderElection.enabled` | `true` | elect one active replica through a `coordination.k8s.io` Lease; required whenever `replicaCount` > 1, since without it every replica consumes the whole stream |

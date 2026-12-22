@@ -10,7 +10,7 @@
 | `Service/<release>-server` | 始终 | 默认 ClusterIP；同时发布 gRPC 与监控端口 |
 | `Deployment/<release>-console` | `console.enabled` | `taas-console`：独立前端（nginx 提供 Vite 产物），并把 `/api/` 代理到服务端网关 |
 | `Service/<release>-console` | `console.enabled` | 默认 ClusterIP；控制台的 HTTP 端口 |
-| `Gateway/taas-console`、`HTTPRoute/taas-console`、`EnvoyProxy/taas-console` | `console.gateway.enabled` | 控制面入口：用 TLS 承载 `console.hostname`，把 `/` 路由到控制台 Service，并把 Envoy Service/Deployment 固定为 `taas-console` |
+| `Gateway/taas-console`、`HTTPRoute/taas-console`、`EnvoyProxy/taas-console` | `console.gateway.enabled` | 控制面入口：用 TLS 承载 `console.hostname`，把 `/api/` 直接路由到服务端网关、`/` 路由到控制台 Service，并把 Envoy Service/Deployment 固定为 `taas-console` |
 | `Gateway/taas-inference`、`EnvoyProxy/taas-inference` | `dataPlane.enabled` | 数据面入口：用 TLS 承载推理域名，拥有独立的 Envoy Service/Deployment；服务端在其上发布 `HTTPRoute/taas-data-plane` |
 | `ServiceAccount`、`ClusterRole`、`ClusterRoleBinding` | `controller.rbac.create` | 控制器调谐推理负载所需的权限 |
 | `Deployment/<release>-controller` | 始终 | 消费期望状态消息流并驱动 Kubernetes |
@@ -53,7 +53,7 @@ Chart 可以同时拥有两个南北向 `Gateway`，每个都配独立的 `Envoy
 | --- | --- | --- |
 | Gateway | `taas-console`（本 Chart，`console.gateway.enabled`） | `taas-inference`（本 Chart，`dataPlane.enabled`） |
 | 路由 | `HTTPRoute/taas-console`（本 Chart） | `HTTPRoute/taas-data-plane`（服务端发布） |
-| 承载 | 控制台域名；nginx 再把 `/api/` 代理到服务端 | 仅推理域名 |
+| 承载 | 控制台域名：`/api/` 直达服务端网关，`/` 到控制台 Service | 仅推理域名 |
 | EnvoyProxy → Envoy Service/Deployment | `taas-console` | `taas-inference` |
 | 地址 | 独立的 LoadBalancer 地址 | 独立的 LoadBalancer 地址 |
 
@@ -75,9 +75,18 @@ console:
       loadBalancerIP: 10.0.0.10 # 可选；Gateway 重建后仍保持 DNS 有效
 ```
 
-Chart 为控制面创建三个对象：`Gateway`；挂到其 `https` 监听器、把 `/` 送到控制台 Service 的 `HTTPRoute`；
-以及把代理的 Service 与 Deployment 固定为 `taas-console` 的 `EnvoyProxy`。监听器会固定 `console.hostname`
-（与推理域名不同，控制台域名是 Chart 配置项），避免域名不匹配时静默返回其他站点的证书。
+Chart 为控制面创建三个对象：`Gateway`；挂到其 `https` 监听器、按路径拆分控制台域名的 `HTTPRoute`；
+以及把代理的 Service 与 Deployment 固定为 `taas-console` 的 `EnvoyProxy`。路由按路径拆分：
+
+| 路径 | 后端 | 原因 |
+| --- | --- | --- |
+| `/api/` | `<release>-server` Service，端口 `taasServer.service.gateway.port`（9091） | API 流量直达服务端 REST 网关，不再绕经控制台 nginx |
+| `/` | `<release>-console` Service，端口 `console.service.port`（8080） | SPA 静态资源与 history 回退（`/`、`/admin/...`） |
+
+`/api/` 末尾的斜杠很关键：`/api-keys`、`/api-docs` 这类前端路由必须留在控制台后端。两条规则都使用
+`console.gateway.requestTimeout`（900s），因为模型与镜像上传是 `/api/` 上的长请求。控制台镜像在被直接访问
+（端口转发、NodePort、LoadBalancer）时仍会自行把 `/api/` 代理到服务端；在这个 Gateway 上 API 不再多一跳。
+监听器会固定 `console.hostname`（与推理域名不同，控制台域名是 Chart 配置项），避免域名不匹配时静默返回其他站点的证书。
 
 1. 在 Release 命名空间创建 TLS Secret：
 
@@ -270,8 +279,9 @@ RabbitMQ 尚在启动期间服务端可能重启一两次，随后自动收敛�
 
 Chart 把控制台部署为独立的 `Deployment/<release>-console` 与 `Service/<release>-console`（nginx 提供 Vite 产物，
 并把 `/api/` 代理到服务端网关）。开启 `console.gateway.enabled` 后，Chart 还会创建控制面 `Gateway/taas-console`、
-对应的 `HTTPRoute` 与 `EnvoyProxy`，此时只需提供 TLS Secret 与 DNS（见[每个平面各有自己的网关](#每个平面各有自己的网关)）。
-未开启 `console.gateway.enabled` 时，Chart 不为控制台创建 Ingress 或 HTTPRoute，请把它挂载到为你的域名终止 TLS 的 Gateway 上（参见
+对应的 `HTTPRoute` 与 `EnvoyProxy`，此时只需提供 TLS Secret 与 DNS；该路由把 `/api/` 直接送到服务端网关、把 `/` 送到控制台 Service（见[每个平面各有自己的网关](#每个平面各有自己的网关)）。
+未开启 `console.gateway.enabled` 时，Chart 不为控制台创建 Ingress 或 HTTPRoute，请把它挂载到为你的域名终止 TLS 的 Gateway 上。
+下面的示例保持同样的路径拆分，避免 API 多绕一跳 nginx；只把 `/` 路由到控制台 Service 也可以工作，因为控制台 nginx 会代理 `/api/`（参见
 [Gateway API 与 Envoy Gateway](../../../site/docs/getting-started/installation.zh-cn.md#31-gateway-api-与-envoy-gateway)）：
 
 ```yaml
@@ -293,17 +303,29 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /api/
+      backendRefs:
+        - kind: Service
+          name: taas-go-taas-server
+          port: 9091
+      timeouts:
+        request: 900s      # 模型与镜像上传都是长时间的单次请求
+    - matches:
+        - path:
+            type: PathPrefix
             value: /
       backendRefs:
         - kind: Service
           name: taas-go-taas-console
           port: 8080
       timeouts:
-        request: 900s      # 模型与镜像上传都是长时间的单次请求
+        request: 900s
 ```
 
-也可以把 `console.service.type` 设为 `NodePort` 或 `LoadBalancer`，并在前面放自己的代理；无论哪种方式，
-都应在控制台之前终止 TLS。控制台 nginx 把 `/api/` 代理到服务端网关（`TASS_PROXY_PASS`，默认 `<release>-server` Service）。
+控制台 nginx 在被直接访问时仍把 `/api/` 代理到服务端网关（`TASS_PROXY_PASS`，默认 `<release>-server` Service），
+所以只写一条 `/` 到控制台的路由也能工作；上面的拆分让公网入口上的 API 不必多绕一跳。也可以把
+`console.service.type` 设为 `NodePort` 或 `LoadBalancer`，并在前面放自己的代理；无论哪种方式，
+都应在控制台之前终止 TLS。
 
 ## 连接外部依赖
 
@@ -402,7 +424,7 @@ secrets:
 | `secrets.webhookSecretEncryptionKey` / `providerSecretEncryptionKey` | `""` | 为空时随机生成 |
 | `taasServer.enabled` / `replicaCount` | `true` / `1` | 是否部署控制面服务端及副本数 |
 | `taasServer.service.type` | `ClusterIP` | `ClusterIP`、`NodePort` 或 `LoadBalancer` |
-| `taasServer.service.gateway.port` | `9091` | REST 网关与控制台 |
+| `taasServer.service.gateway.port` | `9091` | REST 网关：控制面 `/api/` 路由与控制台代理的后端 |
 | `taasServer.service.grpc.enabled` / `port` | `true` / `9090` | gRPC API |
 | `taasServer.service.monitor.enabled` / `port` | `true` / `9092` | Prometheus 指标与 `/healthz` |
 | `taasServer.args` | `[]` | 额外容器参数 |
@@ -414,10 +436,10 @@ secrets:
 | `console.hostname` | `""` | 控制台公网域名；`console.gateway.enabled` 为 true 时必填 |
 | `console.gateway.enabled` | `false` | 创建控制面 `taas-console` Gateway、控制台 HTTPRoute 与 EnvoyProxy |
 | `console.gateway.name` / `className` / `tlsSecretName` | `taas-console` / `eg` / `taas-console-tls` | Gateway 对象名、GatewayClass 与覆盖控制台域名的 TLS Secret |
-| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | 控制面 Envoy 镜像覆盖；控制台路由请求超时 |
+| `console.gateway.envoyImage` / `requestTimeout` | `""` / `900s` | 控制面 Envoy 镜像覆盖；控制面路由两条规则（`/api/` 与 `/`）的请求超时 |
 | `console.gateway.envoyProxy.apiVersion` | `config.gateway.envoyproxy.io/v1alpha1` | 控制面 EnvoyProxy 的 API 版本（旧版 Envoy Gateway 用 `gateway.envoyproxy.io/v1alpha1`） |
 | `console.gateway.envoyService.loadBalancerIP` | `""` | 固定控制面 Envoy Service 地址 |
-| `console.proxyPass` | `""` | `/api/` 代理到的网关；默认服务端 Service |
+| `console.proxyPass` | `""` | 控制台 Service 被直接访问时 `/api/` 代理到的网关；默认服务端 Service |
 | `controller.enabled` / `replicaCount` | `true` / `2` | 是否部署控制器及副本数；默认 2 副本以支持高可用 |
 | `controller.leaderElection.enabled` | `true` | 通过 `coordination.k8s.io` Lease 选举唯一活跃副本；副本数大于 1 时必须开启，否则每个副本都会消费整条期望状态流 |
 | `controller.leaderElection.leaseName` / `namespace` | `""` / `""` | Lease 名称与命名空间；留空分别使用控制器名称与 release 命名空间 |

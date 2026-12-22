@@ -15,8 +15,13 @@
 {{- if and .Values.dataPlane.enabled (eq $name (((.Values.dataPlane | default dict).gateway | default dict).name | default "taas-inference")) }}
 {{- fail (printf "console.gateway.name %q is already used by the data-plane Gateway; the two Gateways must be separate objects with separate Envoy proxies" $name) }}
 {{- end }}
+{{- if not .Values.taasServer.enabled }}
+{{- fail "console.gateway.enabled routes /api/ straight to the server Service and requires taasServer.enabled=true" }}
+{{- end }}
 {{- $svc := $console.service | default dict }}
 {{- $port := $svc.port | default 8080 }}
+{{- $serverSvc := (.Values.taasServer | default dict).service | default dict }}
+{{- $serverPort := ($serverSvc.gateway | default dict).port | default 9091 }}
 {{- $ep := $gw.envoyProxy | default dict }}
 {{- $epAPIVersion := $ep.apiVersion | default "config.gateway.envoyproxy.io/v1alpha1" }}
 {{- $epGroup := $epAPIVersion | splitList "/" | first }}
@@ -66,10 +71,19 @@ spec:
           from: Same
 ---
 {{/*
-The console route. One backend: the console Service, whose nginx serves the
-SPA and proxies `/api/` to the server's gateway. Keeping the API behind the
-console keeps a single control-plane request path and a single long timeout
-for model/image uploads; the route timeout is not optional in practice.
+The console route. Two backends, split by path so the public API path does not
+hop through nginx:
+
+  /api/  straight to the server's REST gateway Service. The trailing slash is
+         load-bearing: browser-side SPA routes such as `/api-keys` and
+         `/api-docs` must stay on the console backend.
+  /      everything else to the console Service (SPA assets and history
+         fallback). The console image still proxies `/api/` itself for direct
+         Service exposure (port-forward, NodePort, LoadBalancer), but on this
+         Gateway the API never takes that extra hop.
+
+The request timeout applies to both rules: model and image uploads are long
+single requests on `/api/`, and the route timeout is not optional in practice.
 */}}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -89,6 +103,18 @@ spec:
       namespace: {{ .Release.Namespace }}
       sectionName: https
   rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ include "go-taas.server.name" . }}
+          port: {{ $serverPort }}
+          weight: 1
+      timeouts:
+        request: {{ $gw.requestTimeout | default "900s" | quote }}
     - matches:
         - path:
             type: PathPrefix

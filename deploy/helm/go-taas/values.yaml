@@ -776,8 +776,9 @@ console:
     # default. Set it when the cluster's registry mirrors the image (air-gapped
     # installs) or when the default digest is not pullable.
     envoyImage: ""
-    # -- Request timeout of the console route. Model and image uploads stay on
-    # one request for minutes; the default keeps those transfers alive.
+    # -- Request timeout of both control-plane route rules (`/api/` to the
+    # server and `/` to the console). Model and image uploads stay on one
+    # request for minutes; the default keeps those transfers alive.
     requestTimeout: 900s
     envoyProxy:
       # -- API version of the control-plane EnvoyProxy resource. Envoy Gateway

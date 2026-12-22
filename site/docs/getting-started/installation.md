@@ -512,12 +512,21 @@ kubectl -n taas get envoyproxy taas-console
 ```
 
 What the chart creates: `Gateway/taas-console` (HTTPS listener terminating
-`taas-console-tls`, pinned to `console.hostname`), `HTTPRoute/taas-console`
-(sending `/` to the console Service with a 900-second request timeout for model
-and image uploads) and `EnvoyProxy/taas-console` (pinning its own Envoy Service
-and Deployment to `taas-console`). The data-plane `taas-inference` Gateway keeps
-its own `EnvoyProxy`, so the two planes never share an Envoy process or a
-rollout.
+`taas-console-tls`, pinned to `console.hostname`), `HTTPRoute/taas-console` and
+`EnvoyProxy/taas-console` (pinning its own Envoy Service and Deployment to
+`taas-console`). The route splits the console hostname by path, so API traffic
+does not hop through the console's nginx:
+
+| Path | Backend |
+| --- | --- |
+| `/api/` | `<release>-server` Service, port 9091 (the server's REST gateway) |
+| `/` | `<release>-console` Service, port 8080 (SPA assets and history fallback) |
+
+The trailing slash on `/api/` matters: SPA routes such as `/api-keys` and
+`/api-docs` must stay on the console backend. Both rules carry a 900-second
+request timeout (`console.gateway.requestTimeout`) for long model/image uploads.
+The data-plane `taas-inference` Gateway keeps its own `EnvoyProxy`, so the two
+planes never share an Envoy process or a rollout.
 
 Point DNS at the control-plane Gateway's address and confirm:
 
@@ -556,13 +565,23 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /api/
+      backendRefs:
+        - kind: Service
+          name: taas-go-taas-server
+          port: 9091
+      timeouts:
+        request: 900s                # model uploads and image uploads are long transfers
+    - matches:
+        - path:
+            type: PathPrefix
             value: /
       backendRefs:
         - kind: Service
           name: taas-go-taas-console
           port: 8080
       timeouts:
-        request: 900s                # model uploads and image uploads are long transfers
+        request: 900s
 ```
 
 ```bash
@@ -573,9 +592,12 @@ kubectl -n envoy-gateway-system get gateway envoy-gateway \
 
 `timeouts.request: 900s` is not optional in practice: a model archive upload or
 an image push stays on one request for minutes, and the default timeout severs
-it. The backend is the console Service (its nginx serves the SPA and proxies
-`/api/` to the server); pointing the route straight at the server gives you the
-API-only placeholder page instead of the console.
+it. The `/api/` rule sends API traffic straight to the server's REST gateway;
+`/` sends everything else to the console Service. A single `/` rule to the
+console Service also works because its nginx proxies `/api/` to the server, but
+that adds an extra hop and bypasses the direct API path the chart-owned route
+uses. Keep the trailing slash on `/api/` so SPA routes such as `/api-keys` stay
+on the console.
 
 Then create the DNS record `taas.example.com → <gateway address>` and confirm:
 
@@ -595,7 +617,8 @@ kubectl -n taas get svc taas-go-taas-console -w    # EXTERNAL-IP appears
 
 Then point DNS at the external address and terminate TLS in front of it (or use
 `LoadBalancer` annotations for your cloud's certificate handling). The console
-is plain HTTP on this path unless you add TLS.
+Service proxies `/api/` through its nginx on this path; the console is plain
+HTTP unless you add TLS.
 
 ## 7. Step 6 — Sign in
 
@@ -762,6 +785,7 @@ The release Secret and the inference namespace (`taas-infer`, annotated `keep`) 
 | Pod `ImagePullBackOff` after pushing a new image with the same tag | `imagePullPolicy: IfNotPresent` and the tag was already cached on the node | push a new tag (recommended) or delete the pod so the kubelet re-resolves it |
 | Console returns "The admin console bundle is not built in this environment" | the server image was built without `web/dist` (a from-source build without `npm run build`) | use the published image, or build the console before the binary |
 | Envoy pods stay `ImagePullBackOff` (`taas-console` / `taas-inference` in the Envoy Gateway namespace) | Envoy Gateway's default Envoy image is pulled from its registry, which an air-gapped node cannot reach | mirror the Envoy image and set `console.gateway.envoyImage` and/or `dataPlane.gateway.envoyImage` to the mirrored reference |
+| The console page loads but `/api/v1/...` returns 404 or 502 | the control-plane route sends `/api/` to the wrong backend (or the manual route only points at the console while the server Service/port is wrong) | keep the two-rule split from step 5B/5C: `/api/` → `<release>-server` port 9091, `/` → `<release>-console` port 8080; verify the server Service and `taasServer.enabled=true` |
 | `curl https://taas.example.com` → 404 | the HTTPRoute is attached to the wrong Gateway, DNS points at the inference Gateway, or the console hostname does not match the route/listener | use the chart-owned `taas-console` Gateway (step 5B) or attach the route to the shared Gateway (step 5C); check `kubectl -n taas get gateway,httproute` `Accepted`/`ResolvedRefs` and that `console.hostname` matches DNS |
 | Login rejected with the seeded password | the seed only fills a missing password; a previous install may have set one | `exec` into the server and check `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`, or reset through the profile of another platform administrator |
 | Accelerator page shows a GPU node with 0 cards, or `nvidia.com/gpu` is missing from the node allocatable | no device plugin advertises `nvidia.com/gpu` on that node | with vGPU off, enable the NVIDIA GPU Operator device plugin (`kubectl patch clusterpolicy cluster-policy --type merge -p '{"spec":{"devicePlugin":{"enabled":true}}}'`); with vGPU on, install HAMi and label the node `gpu=on` so its device-plugin pod runs there |
@@ -788,8 +812,9 @@ kubectl -n taas-infer get pods,llminferenceservices,podgroups
 | --- | --- |
 | The values file in 5.1 (and the data-plane block in 9.2) is valid and reaches the containers | extracted from this document verbatim and rendered with `helm template taas deploy/helm/go-taas -f …`: 5 Deployments, both ConfigMap/Secret paths, and the expected `CONFIG_IMAGE_HARBOR_URL`, `CONFIG_CONTROLLER_SCHEDULING_SCHEDULERNAME`, `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD`, `CONFIG_MODEL_WEIGHTSDIR` values |
 | The default render stays self-contained | the render contains only Deployments, Services, PVCs, RBAC, a Namespace and a Secret — it creates no Gateway API, KServe or Volcano objects. Inference still needs KServe, and the default `schedulerName: volcano` needs Volcano unless it is set to `""` |
-| The control plane and data plane have separate Gateways and EnvoyProxies | `helm template` with both enabled renders `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` and `Gateway/taas-inference`, `EnvoyProxy/taas-inference`, each paired with distinct Envoy Service/Deployment names; the control gateway objects are accepted by `kubectl apply --dry-run=server` against the reference cluster's Gateway API/Envoy Gateway CRDs |
+| The control plane and data plane have separate Gateways and EnvoyProxies | `helm template` with both enabled renders `Gateway/taas-console`, `HTTPRoute/taas-console`, `EnvoyProxy/taas-console` and `Gateway/taas-inference`, `EnvoyProxy/taas-inference`, each paired with distinct Envoy Service/Deployment names; the control route has two rules (`/api/` → server Service port 9091, `/` → console Service port 8080); the control gateway objects are accepted by `kubectl apply --dry-run=server` against the reference cluster's Gateway API/Envoy Gateway CRDs |
 | The PriorityClass snippet is accepted by the API | `kubectl apply --dry-run=client` against the reference cluster |
+| The control-plane route splits frontend and API | `helm template` renders `/api/` → `<release>-server:9091` and `/` → `<release>-console:8080`; a temporary `taas-console` Gateway on the reference cluster served `/`, `/admin` and `/api-keys` as console HTML and `/api/v1/auth/captcha` as JSON from the server, then was removed |
 | The catalog/console navigation paths, `/healthz` port and login response are accurate | checked against the running reference deployment (console snapshots, `POST /api/v1/auth/login`, chart probes on 9092) |
 | A fresh, empty database seeds the administrator and accepts the documented login | a server built from this commit was started against an empty PostgreSQL/Redis/RabbitMQ with `CONFIG_AUTH_SEEDSSO_ADMINLOCALPASSWORD` set: `POST /api/v1/auth/login` returned `realm: "admin"` and a session token, the wrong password returned `10002 invalid credentials`, `GET /api/v1/admin/auth/users` answered with the seeded `admin`, and `/healthz` on 9092 returned `ok` while 9091 answered with the console page |
 | The default image tag exists | `ghcr.io/go-taas/go-taas/taas-server:v<chart appVersion>` resolves in the registry |
